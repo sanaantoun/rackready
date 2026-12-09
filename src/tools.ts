@@ -13,12 +13,20 @@ import {
   simulateAllocation,
   type FulfilmentOption,
   type PlanData,
-  type ReadinessRequest
+  type ReadinessRequest,
+  type ReadinessResult
 } from "./domain";
+
+export type ReadinessRunOutcome =
+  | { status: "complete"; runId: string; result: ReadinessResult }
+  | { status: "error"; runId: string; error: string }
+  | { status: "running"; runId: string };
 
 export interface ToolContext {
   loadPlan(): PlanData;
   saveScenario(kind: string, input: unknown, result: unknown): string;
+  /** Runs the ReadinessWorkflow and waits (bounded) for its result. */
+  runReadiness(request: ReadinessRequest): Promise<ReadinessRunOutcome>;
 }
 
 // Enums give the model a closed set of valid ids instead of free text.
@@ -31,6 +39,18 @@ const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .describe("Date as YYYY-MM-DD");
+
+/** An order: either an existing demand line id, or config + qty + region + due date. */
+const allocationInput = z.object({
+  demandId: z
+    .string()
+    .optional()
+    .describe("Existing demand line id, e.g. DMD-001. If given, the other fields are not needed."),
+  configId: configId.optional(),
+  qty: z.coerce.number().int().min(1).max(50).optional().describe("Number of racks"),
+  regionId: regionId.optional(),
+  dueDate: isoDate.optional().describe("Date racks must be live-ready in region, YYYY-MM-DD")
+});
 
 /** Turn bad inputs into a message the model can correct, instead of a failed turn. */
 function safe<A, R>(fn: (args: A) => R) {
@@ -174,19 +194,58 @@ export function createTools(ctx: ToolContext) {
       })
     }),
 
+    checkMaterialReadiness: tool({
+      description:
+        "Full material readiness check for an order, run as a multi-step Workflow: BOM explosion, inventory check against stock and open POs (behind earlier-due demand), integrator capacity, ranked fulfilment options. Use for 'can we build/deliver X by date Y' questions.",
+      inputSchema: allocationInput,
+      execute: async (args: AllocationArgs) => {
+        let request: ReadinessRequest;
+        try {
+          request = resolveRequest(ctx.loadPlan(), args);
+        } catch (e) {
+          if (e instanceof PlanInputError) return { error: e.message };
+          throw e;
+        }
+        const outcome = await ctx.runReadiness(request);
+        if (outcome.status === "running") {
+          return {
+            runId: outcome.runId,
+            summary: `Readiness check ${outcome.runId} is still running; results will appear in the Workflow panel.`
+          };
+        }
+        if (outcome.status === "error") {
+          return { runId: outcome.runId, error: outcome.error };
+        }
+        const r = outcome.result;
+        const cheapest = Math.min(...r.options.map((o) => o.cost.total));
+        return {
+          runId: outcome.runId,
+          summary: allocationSummary(r.request, r.materials.materialReady, r.materials.gating.map((g) => g.sku), r.recommendation),
+          bom: {
+            l10Nodes: r.bom.nodes.map((n) => `${n.qty} x ${n.assemblyId}`),
+            partNumbers: r.bom.parts.length
+          },
+          isExistingDemandLine: r.request.demandId ?? "no (new request)",
+          earlierDemandWithPriorityOnSupply: r.plannedBehind,
+          materialNeedBy: r.materials.needBy,
+          partsAtRisk: r.materials.lines
+            .filter((l) => l.status === "late" || l.status === "short")
+            .map((l) => ({
+              sku: l.sku,
+              status: l.status,
+              required: l.required,
+              coverDate: l.coverDate,
+              needsNewPoQty: l.shortfall
+            })),
+          options: r.options.map((o) => compactOption(o, cheapest))
+        };
+      }
+    }),
+
     simulateAllocation: tool({
       description:
         "Compare ways to fulfil an order: full rack integration (L11) at each integrator, a split across both integrators, and direct-ship of L10 nodes with on-site racking. Returns ranked options with live-ready date, slack vs due date and cost.",
-      inputSchema: z.object({
-        demandId: z
-          .string()
-          .optional()
-          .describe("Existing demand line id, e.g. DMD-001. If given, the other fields are not needed."),
-        configId: configId.optional(),
-        qty: z.coerce.number().int().min(1).max(50).optional().describe("Number of racks"),
-        regionId: regionId.optional(),
-        dueDate: isoDate.optional().describe("Date racks must be live-ready in region, YYYY-MM-DD")
-      }),
+      inputSchema: allocationInput,
       execute: safe((args: AllocationArgs) => {
         const d = ctx.loadPlan();
         const sim = simulateAllocation(d, resolveRequest(d, args));

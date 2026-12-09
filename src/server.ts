@@ -10,15 +10,43 @@ import {
 import { withDedupedStreams } from "./lib/workers-ai";
 import { PlanRepo, seedVersionOf, type Sql } from "./db/repo";
 import { SEED } from "./data/seed";
-import { shortageReport } from "./domain";
+import {
+  shortageReport,
+  validateReadinessRequest,
+  withDemandMatch,
+  type PlanData,
+  type ReadinessRequest,
+  type ReadinessResult
+} from "./domain";
 import { createTools } from "./tools";
 import { systemPrompt } from "./prompts";
+import {
+  addRun,
+  applyProgress,
+  INITIAL_STATE,
+  newRunView,
+  updateRun,
+  type AgentState
+} from "./state";
+import type { ReadinessParams, ReadinessProgress } from "./workflows/readiness";
+
+export { ReadinessWorkflow } from "./workflows/readiness";
 
 /** Workers AI model used for chat and tool calling. */
 export const MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
-export class RackReadyAgent extends AIChatAgent<Env> {
+const READINESS_WORKFLOW = "READINESS_WORKFLOW";
+/** How long the chat tool waits for the Workflow before answering "still running". */
+const READINESS_WAIT_MS = 45_000;
+
+export type ReadinessOutcome =
+  | { status: "complete"; runId: string; result: ReadinessResult }
+  | { status: "error"; runId: string; error: string }
+  | { status: "running"; runId: string };
+
+export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
   maxPersistedMessages = 100;
+  initialState = INITIAL_STATE;
 
   get repo(): PlanRepo {
     return new PlanRepo(this.sql.bind(this) as Sql);
@@ -52,6 +80,80 @@ export class RackReadyAgent extends AIChatAgent<Env> {
     return this.repo.counts();
   }
 
+  // ── Readiness Workflow ───────────────────────────────────────────────
+
+  /** RPC from ReadinessWorkflow: snapshot of the plan in SQL. */
+  getPlanDataForWorkflow(): PlanData {
+    return this.repo.loadPlanData();
+  }
+
+  /** Start a readiness Workflow run; returns its id (also the Workflow instance id). */
+  async startReadinessCheck(input: ReadinessRequest): Promise<string> {
+    // Validate before starting anything (input may come straight from a client).
+    const plan = this.repo.loadPlanData();
+    const request = withDemandMatch(plan, {
+      configId: input.configId,
+      qty: input.qty,
+      regionId: input.regionId,
+      dueDate: input.dueDate,
+      demandId: input.demandId
+    });
+    validateReadinessRequest(plan, request);
+    const runId = `RDY-${crypto.randomUUID().slice(0, 8)}`;
+    this.repo.insertReadinessRun(runId, request);
+    this.setState(addRun(this.state, newRunView(runId, request)));
+    await this.runWorkflow(READINESS_WORKFLOW, { runId, request } satisfies ReadinessParams, { id: runId });
+    return runId;
+  }
+
+  /** Wait (bounded) for a run to finish; onWorkflowComplete/Error writes the row. */
+  async waitForReadiness(runId: string, timeoutMs = READINESS_WAIT_MS): Promise<ReadinessOutcome> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const run = this.repo.getReadinessRun(runId);
+      if (run?.status === "complete") {
+        return { status: "complete", runId, result: run.result as ReadinessResult };
+      }
+      if (run?.status === "error") {
+        return { status: "error", runId, error: String((run.result as { error?: string })?.error ?? "unknown error") };
+      }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return { status: "running", runId };
+  }
+
+  /** Start from the UI (or chat) and wait for the result. */
+  @callable()
+  async runReadinessCheck(request: ReadinessRequest): Promise<ReadinessOutcome> {
+    const runId = await this.startReadinessCheck(request);
+    return this.waitForReadiness(runId);
+  }
+
+  async onWorkflowProgress(_name: string, _id: string, progress: unknown) {
+    const p = progress as ReadinessProgress;
+    this.setState(updateRun(this.state, p.runId, (r) => applyProgress(r, p)));
+  }
+
+  async onWorkflowComplete(_name: string, _id: string, payload?: unknown) {
+    const { runId, result } = payload as { runId: string; result: ReadinessResult };
+    this.repo.finishReadinessRun(runId, "complete", result);
+    this.setState(
+      updateRun(this.state, runId, (r) => ({
+        ...r,
+        status: "complete",
+        summary: result.summary,
+        canMeetDueDate: result.canMeetDueDate,
+        steps: r.steps.map((s) => ({ ...s, status: "complete" }))
+      }))
+    );
+  }
+
+  async onWorkflowError(_name: string, workflowId: string, error: string) {
+    // runId is the Workflow instance id
+    this.repo.finishReadinessRun(workflowId, "error", { error });
+    this.setState(updateRun(this.state, workflowId, (r) => ({ ...r, status: "error", error })));
+  }
+
   async onChatMessage(_onFinish: unknown, options?: OnChatMessageOptions) {
     const repo = this.repo;
     const workersai = createWorkersAI({
@@ -69,7 +171,9 @@ export class RackReadyAgent extends AIChatAgent<Env> {
       tools: createTools({
         loadPlan: () => repo.loadPlanData(),
         saveScenario: (kind, input, result) =>
-          repo.saveScenario(kind, input, result)
+          repo.saveScenario(kind, input, result),
+        runReadiness: async (request) =>
+          this.waitForReadiness(await this.startReadinessCheck(request))
       }),
       stopWhen: stepCountIs(5),
       abortSignal: options?.abortSignal
