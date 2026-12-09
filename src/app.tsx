@@ -9,6 +9,7 @@ import { DecisionLog } from "./components/DecisionLog";
 import { DemandBoard } from "./components/DemandBoard";
 import { ReviewsPanel } from "./components/ReviewsPanel";
 import { Workspace, type WorkspaceTab } from "./components/Workspace";
+import { CapacityTimeline } from "./components/CapacityTimeline";
 import { ToolPartView, type PreviewDecision } from "./components/ToolCards";
 import {
   Badge,
@@ -32,6 +33,7 @@ import {
   CaretDownIcon,
   BugIcon,
   ScalesIcon,
+  ChartBarHorizontalIcon,
   ListChecksIcon,
   ArrowCounterClockwiseIcon,
   CalendarCheckIcon
@@ -227,6 +229,15 @@ function Chat() {
             </Button>
             <Button
               variant="secondary"
+              icon={<ChartBarHorizontalIcon size={16} />}
+              onClick={() => setPage("capacity")}
+              aria-label="Open capacity timeline"
+              title="Integrator capacity"
+            >
+              <span className="hidden lg:inline">Capacity</span>
+            </Button>
+            <Button
+              variant="secondary"
               icon={<ScalesIcon size={16} />}
               onClick={() => setPage("decisions")}
               aria-label="Open decision log"
@@ -277,6 +288,7 @@ function Chat() {
               <DemandBoard rows={board} planAsOf={planAsOf} onAsk={askFromPage} />
             </div>
           )}
+          {page === "capacity" && <CapacityTimeline data={agentState?.capacity ?? null} onAsk={askFromPage} />}
           {page === "decisions" && <DecisionLog decisions={decisions} onOpenBoard={() => setPage("board")} />}
           {page === "reviews" && (
             <ReviewsPanel

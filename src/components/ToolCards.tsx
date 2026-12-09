@@ -239,6 +239,7 @@ function DecisionApprovalCard({
             {draft.request.demandId ? `${draft.request.demandId}: ` : ""}
             {draft.request.qty} x {draft.request.configId} to {draft.request.regionId}, due {draft.request.dueDate}
           </div>
+          <VerdictLine draft={draft} />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
             <dt className="text-kumo-subtle">Option</dt>
             <dd className="text-kumo-default">
@@ -252,12 +253,18 @@ function DecisionApprovalCard({
             <dd className="text-kumo-default">
               {money(draft.totalCost)} ({money(draft.costPerRack)} per rack)
             </dd>
-            <dt className="text-kumo-subtle">Rationale</dt>
-            <dd className="text-kumo-default">{draft.rationale}</dd>
+            <dt className="text-kumo-subtle">Agent's note</dt>
+            <dd className="text-kumo-subtle italic">“{draft.rationale}”</dd>
           </dl>
-          {!draft.isRecommended && (
-            <div className="flex items-center gap-1.5 text-xs text-kumo-warning">
-              <WarningCircleIcon size={14} /> Not the top-ranked option (that is {draft.recommendedOptionId}).
+          {draft.rationaleIssues?.length > 0 && (
+            <div className="rounded-lg bg-kumo-warning-tint ring ring-kumo-warning/40 px-3 py-2 text-xs space-y-1">
+              <div className="flex items-center gap-1.5 font-medium text-kumo-default">
+                <WarningCircleIcon size={14} className="text-kumo-warning" /> The agent's note doesn't match the numbers
+              </div>
+              {draft.rationaleIssues.map((i) => (
+                <div key={i} className="text-kumo-default">{i}</div>
+              ))}
+              <div className="text-kumo-subtle">The figures above come from the plan and are what will be saved.</div>
             </div>
           )}
           {draft.bookings?.length > 0 && (
@@ -375,4 +382,45 @@ export function ToolPartView({
   }
 
   return null;
+}
+
+/** One-line verdict computed from the plan, so the card never depends on the model's wording. */
+function VerdictLine({ draft }: { draft: DecisionDraft }) {
+  const chips: { text: string; tone: "good" | "bad" | "neutral" }[] = [
+    {
+      text: draft.onTime ? `On time · ${draft.slackDays}d early` : `Late · ${-draft.slackDays}d after due date`,
+      tone: draft.onTime ? "good" : "bad"
+    },
+    {
+      text: draft.isRecommended ? `Top-ranked of ${draft.optionCount}` : `Rank ${draft.rank} of ${draft.optionCount} · top is ${draft.recommendedOptionId}`,
+      tone: draft.isRecommended ? "good" : "neutral"
+    },
+    {
+      text:
+        draft.cheapestOptionId === draft.optionId
+          ? "Cheapest option"
+          : `${money(draft.totalCost - draft.cheapestTotal)} more than cheapest (${draft.cheapestOptionId})`,
+      tone: "neutral"
+    }
+  ];
+  return (
+    <div className="flex flex-wrap gap-1.5" aria-label="Verdict">
+      {chips.map((c) => (
+        <span
+          key={c.text}
+          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ring ${
+            c.tone === "good"
+              ? "ring-kumo-success/40 bg-kumo-success-tint text-kumo-default"
+              : c.tone === "bad"
+                ? "ring-kumo-danger/40 bg-kumo-danger-tint text-kumo-default"
+                : "ring-kumo-line bg-kumo-elevated text-kumo-default"
+          }`}
+        >
+          {c.tone === "good" && <CheckCircleIcon size={12} className="text-kumo-success" />}
+          {c.tone === "bad" && <WarningCircleIcon size={12} className="text-kumo-danger" />}
+          {c.text}
+        </span>
+      ))}
+    </div>
+  );
 }

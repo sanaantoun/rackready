@@ -22,6 +22,7 @@ import {
 } from "./domain";
 import { createTools, justRejectedDecision, resolveRequest } from "./tools";
 import { demandBoard } from "./board";
+import { capacityTimeline } from "./capacity";
 import { draftDecision, type DecisionDraft, type DecisionInput } from "./decisions";
 import { systemPrompt } from "./prompts";
 import {
@@ -91,6 +92,7 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
       decisions,
       planAsOf: data.asOf,
       demandBoard: demandBoard(data, decisions),
+      capacity: capacityTimeline(data),
       reviews: repo.listReviews(5),
       nextReviewAt: this.nextReviewAt()
     });
