@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Button } from "@cloudflare/kumo";
-import { CalendarCheckIcon, ListChecksIcon, ScalesIcon, XIcon } from "@phosphor-icons/react";
+import { CalendarCheckIcon, ChartBarHorizontalIcon, ListChecksIcon, ScalesIcon, XIcon } from "@phosphor-icons/react";
 
-export type WorkspaceTab = "board" | "decisions" | "reviews";
+export type WorkspaceTab = "board" | "capacity" | "decisions" | "reviews";
 
 const TABS: { key: WorkspaceTab; label: string; icon: typeof ListChecksIcon; blurb: string }[] = [
   {
@@ -11,6 +11,13 @@ const TABS: { key: WorkspaceTab; label: string; icon: typeof ListChecksIcon; blu
     icon: ListChecksIcon,
     blurb:
       "Every open demand line with its best fulfilment option, live-ready date against the due date, and the parts holding it up. Check or Options asks the agent and takes you back to the chat."
+  },
+  {
+    key: "capacity",
+    label: "Capacity",
+    icon: ChartBarHorizontalIcon,
+    blurb:
+      "When each integrator is busy. Solid bars are booked by approved decisions; outlined bars are where undecided lines would go with their best option. An integrator builds one order at a time, so overlapping bars compete: whichever you book first goes first."
   },
   {
     key: "decisions",

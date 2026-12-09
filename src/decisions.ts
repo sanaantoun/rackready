@@ -34,6 +34,14 @@ export interface DecisionDraft {
   bookings: Booking[];
   /** Undecided demand lines whose best option slips if this is approved. */
   knockOn: KnockOn[];
+  /** Where this option sits among the alternatives, computed from the plan (not the model). */
+  rank: number;
+  optionCount: number;
+  cheapestOptionId: string;
+  cheapestTotal: number;
+  earliestOptionId: string;
+  /** Claims in the model's rationale that contradict the numbers. */
+  rationaleIssues: string[];
 }
 
 export interface KnockOn {
@@ -87,6 +95,8 @@ export function draftDecision(d: PlanData, request: ReadinessRequest, optionId: 
     );
   }
   const req = sim.request;
+  const cheapest = sim.options.reduce((m, o) => (o.cost.total < m.cost.total ? o : m));
+  const earliest = sim.options.reduce((m, o) => (o.liveReady < m.liveReady ? o : m));
   const what = `${req.qty} x ${req.configId} to ${req.regionId} due ${req.dueDate}${req.demandId ? ` (${req.demandId})` : ""}`;
   const timing = option.onTime ? `${option.slackDays} days early` : `${-option.slackDays} days late`;
   return {
@@ -104,8 +114,48 @@ export function draftDecision(d: PlanData, request: ReadinessRequest, optionId: 
     rationale: rationale.trim() || "No rationale given",
     summary: `Allocate ${what} to ${option.label}: live-ready ${option.liveReady} (${timing}), ${money(option.cost.total)}.`,
     bookings: option.bookings ?? [],
-    knockOn: knockOnEffects(d, req, option.bookings ?? [])
+    knockOn: knockOnEffects(d, req, option.bookings ?? []),
+    rank: option.rank ?? sim.options.indexOf(option) + 1,
+    optionCount: sim.options.length,
+    cheapestOptionId: cheapest.id,
+    cheapestTotal: Math.round(cheapest.cost.total),
+    earliestOptionId: earliest.id,
+    rationaleIssues: checkRationale(rationale, option, { cheapest, earliest, recommendedId: sim.recommendation.id })
   };
+}
+
+/**
+ * Flag claims in the model's one-line rationale that the numbers contradict,
+ * e.g. "meets the due date" for an option that is 23 days late. The model
+ * writes the note; the plan decides whether it is true.
+ */
+export function checkRationale(
+  rationale: string,
+  option: FulfilmentOption,
+  ctx: { cheapest: FulfilmentOption; earliest: FulfilmentOption; recommendedId: string }
+): string[] {
+  const text = rationale.toLowerCase();
+  const issues: string[] = [];
+  const claimsOnTime =
+    /\bon[- ]time\b|\bahead of (schedule|the due)|\b(meet|meets|meeting|hit|hits|make|makes)\b[^.]{0,25}\b(due|deadline|date)\b|\bdays? early\b/.test(text) &&
+    !/\b(not|doesn't|does not|won't|cannot|can't|fail|fails|miss|misses|no option)\b[^.]{0,20}\b(meet|on[- ]time|hit|make)/.test(text);
+  if (claimsOnTime && !option.onTime) {
+    issues.push(`The note suggests it meets the due date, but this option is ${-option.slackDays} days late.`);
+  }
+  if (/\b(will be|is|runs?|arrives?) late\b|\bmiss(es)? the due\b/.test(text) && option.onTime) {
+    issues.push(`The note says late, but this option is ${option.slackDays} days early.`);
+  }
+  if (/\b(cheapest|lowest[- ]cost|least expensive|lowest price|most cost[- ]effective|cost[- ]effective(ness)?)\b/.test(text) && ctx.cheapest.id !== option.id) {
+    const diff = Math.round(option.cost.total - ctx.cheapest.cost.total);
+    if (diff > 0) issues.push(`The note calls it the cheapest, but ${ctx.cheapest.id} costs ${money(diff)} less.`);
+  }
+  if (/\b(fastest|earliest|soonest|quickest)\b/.test(text) && ctx.earliest.liveReady < option.liveReady) {
+    issues.push(`The note calls it the fastest, but ${ctx.earliest.id} is live-ready earlier (${ctx.earliest.liveReady}).`);
+  }
+  if (/\b(recommended|top[- ]ranked|best option)\b/.test(text) && option.id !== ctx.recommendedId && !/\bnot (the )?(recommended|top|best)\b/.test(text)) {
+    issues.push(`The note calls it the recommended option, but the top-ranked option is ${ctx.recommendedId}.`);
+  }
+  return issues;
 }
 
 /**
@@ -155,7 +205,9 @@ export function reservationsFromDecisions(decisions: DecisionView[]): Reservatio
     const key = dec.demandId ?? dec.id;
     if (seen.has(key)) continue;
     seen.add(key);
-    for (const b of dec.bookings) out.push({ ...b, decisionId: dec.id, demandId: dec.demandId });
+    for (const b of dec.bookings) {
+      out.push({ ...b, decisionId: dec.id, demandId: dec.demandId, liveReady: dec.liveReady, slackDays: dec.slackDays, onTime: dec.onTime });
+    }
   }
   return out;
 }

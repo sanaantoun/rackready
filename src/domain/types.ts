@@ -116,4 +116,8 @@ export interface Booking {
 export interface Reservation extends Booking {
   decisionId: string;
   demandId: string | null;
+  /** The decision's verdict when approved (for display). */
+  liveReady?: ISODate;
+  slackDays?: number;
+  onTime?: boolean;
 }

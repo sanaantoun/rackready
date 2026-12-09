@@ -77,7 +77,7 @@ export function ReviewsPanel({
           <Text size="xs" variant="secondary">
             {nextReviewAt ? `Next scheduled review: ${when(nextReviewAt)}` : "Not scheduled"}
           </Text>
-          <span className="ml-auto">
+          <span className="ml-auto" data-tour="review-run">
             <Button
               size="sm"
               variant="primary"

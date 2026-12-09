@@ -9,6 +9,8 @@ import { DecisionLog } from "./components/DecisionLog";
 import { DemandBoard } from "./components/DemandBoard";
 import { ReviewsPanel } from "./components/ReviewsPanel";
 import { Workspace, type WorkspaceTab } from "./components/Workspace";
+import { CapacityTimeline } from "./components/CapacityTimeline";
+import { Tour, type TourActions } from "./components/Tour";
 import { ToolPartView, type PreviewDecision } from "./components/ToolCards";
 import {
   Badge,
@@ -32,6 +34,8 @@ import {
   CaretDownIcon,
   BugIcon,
   ScalesIcon,
+  ChartBarHorizontalIcon,
+  CompassIcon,
   ListChecksIcon,
   ArrowCounterClockwiseIcon,
   CalendarCheckIcon
@@ -169,12 +173,28 @@ function Chat() {
     }
   }, [agent, toasts]);
 
-  const resetDemo = useCallback(async () => {
-    if (!window.confirm("Reset the demo? This restores the synthetic plan and clears decisions, Workflow runs and the chat.")) return;
+  const resetQuietly = useCallback(async () => {
     await agent.call("resetPlanData", []);
     clearHistory();
+  }, [agent, clearHistory]);
+
+  const resetDemo = useCallback(async () => {
+    if (!window.confirm("Reset the demo? This restores the synthetic plan and clears decisions, Workflow runs and the chat.")) return;
+    await resetQuietly();
     toasts.add({ title: "Demo reset", description: "Synthetic plan restored; decision log and chat cleared." });
-  }, [agent, clearHistory, toasts]);
+  }, [resetQuietly, toasts]);
+
+  // Guided tour: null when closed, otherwise the step index.
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const endTour = useCallback(() => setTourStep(null), []);
+  const tourActions: TourActions = {
+    openPage: setPage,
+    closePage: () => setPage(null),
+    // Like the board buttons: go back to the chat so the answer is visible.
+    send: askFromPage,
+    runReview: runReviewNow,
+    resetDemo: resetQuietly
+  };
 
   return (
     <div
@@ -227,6 +247,15 @@ function Chat() {
             </Button>
             <Button
               variant="secondary"
+              icon={<ChartBarHorizontalIcon size={16} />}
+              onClick={() => setPage("capacity")}
+              aria-label="Open capacity timeline"
+              title="Integrator capacity"
+            >
+              <span className="hidden lg:inline">Capacity</span>
+            </Button>
+            <Button
+              variant="secondary"
               icon={<ScalesIcon size={16} />}
               onClick={() => setPage("decisions")}
               aria-label="Open decision log"
@@ -243,6 +272,15 @@ function Chat() {
               title="Weekly shortage review"
             >
               <span className="hidden lg:inline">Review</span>
+            </Button>
+            <Button
+              variant={tourStep === null ? "secondary" : "primary"}
+              icon={<CompassIcon size={16} />}
+              onClick={() => setTourStep(tourStep === null ? 0 : null)}
+              aria-label={tourStep === null ? "Take the guided tour" : "End the guided tour"}
+              title="Guided tour"
+            >
+              <span className="hidden lg:inline">Tour</span>
             </Button>
             <ThemeToggle />
             <Button
@@ -277,6 +315,7 @@ function Chat() {
               <DemandBoard rows={board} planAsOf={planAsOf} onAsk={askFromPage} />
             </div>
           )}
+          {page === "capacity" && <CapacityTimeline data={agentState?.capacity ?? null} onAsk={askFromPage} />}
           {page === "decisions" && <DecisionLog decisions={decisions} onOpenBoard={() => setPage("board")} />}
           {page === "reviews" && (
             <ReviewsPanel
@@ -288,6 +327,9 @@ function Chat() {
           )}
         </Workspace>
       )}
+      {tourStep !== null && (
+        <Tour step={tourStep} onStep={setTourStep} onClose={endTour} actions={tourActions} busy={isStreaming} />
+      )}
       <WorkflowPanel runs={agentState?.readinessRuns ?? []} />
 
       {/* Messages */}
@@ -295,6 +337,20 @@ function Chat() {
         <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
           {messages.length === 0 && (
             <div className="space-y-5">
+              {tourStep === null && (
+                <div className="rounded-xl bg-kumo-base ring-2 ring-kumo-brand/50 p-4 flex flex-wrap items-center gap-3">
+                  <CompassIcon size={28} className="text-kumo-brand shrink-0" />
+                  <div className="flex-1 min-w-[220px]">
+                    <div className="font-semibold text-kumo-default">New here? Take the 3-minute tour</div>
+                    <div className="text-sm text-kumo-subtle">
+                      Step by step through each feature: what it does, why a planner cares, and how to use it.
+                    </div>
+                  </div>
+                  <Button variant="primary" icon={<CompassIcon size={16} />} onClick={() => setTourStep(0)}>
+                    Start the tour
+                  </Button>
+                </div>
+              )}
               <div className="rounded-xl bg-kumo-base ring ring-kumo-line p-4">
                 <DemandBoard rows={board} planAsOf={planAsOf} onAsk={ask} />
               </div>
