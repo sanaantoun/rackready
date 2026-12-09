@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Surface, Text } from "@cloudflare/kumo";
+import { Badge, Text } from "@cloudflare/kumo";
 import {
   CheckCircleIcon,
   CircleIcon,
@@ -11,9 +11,9 @@ import {
 import type { ReadinessRunView } from "../state";
 
 function StepIcon({ status }: { status: string }) {
-  if (status === "complete") return <CheckCircleIcon size={16} weight="fill" className="text-kumo-success" />;
-  if (status === "running") return <CircleNotchIcon size={16} className="text-kumo-accent animate-spin" />;
-  return <CircleIcon size={16} className="text-kumo-inactive" />;
+  if (status === "complete") return <CheckCircleIcon size={16} weight="fill" className="text-kumo-success shrink-0" />;
+  if (status === "running") return <CircleNotchIcon size={16} className="text-kumo-accent animate-spin shrink-0" />;
+  return <CircleIcon size={16} className="text-kumo-inactive shrink-0" />;
 }
 
 function RunCard({ run }: { run: ReadinessRunView }) {
@@ -58,8 +58,8 @@ export function WorkflowPanel({ runs }: { runs: ReadinessRunView[] }) {
   if (runs.length === 0) return null;
   const [latest, ...older] = runs;
   return (
-    <div className="px-5 pt-3">
-      <Surface className="max-w-3xl mx-auto rounded-xl ring ring-kumo-line p-3 space-y-3">
+    <div className="relative z-10 px-5 py-3 bg-kumo-base border-b border-kumo-line shadow-sm">
+      <div className="max-w-3xl mx-auto pl-3 border-l-2 border-kumo-accent space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <FlowArrowIcon size={14} className="text-kumo-accent" />
@@ -84,7 +84,7 @@ export function WorkflowPanel({ runs }: { runs: ReadinessRunView[] }) {
               <RunCard run={run} />
             </div>
           ))}
-      </Surface>
+      </div>
     </div>
   );
 }
