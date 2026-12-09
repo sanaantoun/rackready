@@ -57,7 +57,11 @@ export function bestSplit(
         total,
         perRack: Math.round(total / req.qty)
       },
-      notes: ["Uses both integrators' capacity in parallel; two shipments to manage"]
+      notes: [
+        "Uses both integrators' capacity in parallel; two shipments to manage",
+        ...[...oa.notes, ...ob.notes].filter((n) => n.startsWith("Integrator already booked"))
+      ],
+      bookings: [...(oa.bookings ?? []), ...(ob.bookings ?? [])]
     });
   }
   return rankOptions(candidates)[0];

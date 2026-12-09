@@ -15,7 +15,8 @@ import {
   type FulfilmentOption,
   type PlanData,
   type ReadinessRequest,
-  type ReadinessResult
+  type ReadinessResult,
+  reservedRacks
 } from "./domain";
 
 export type ReadinessRunOutcome =
@@ -164,6 +165,7 @@ export function createTools(ctx: ToolContext) {
             homeRegion: i.homeRegion,
             capacityRacksPerWeek: i.capacityRacksPerWeek,
             backlogRacks: i.backlogRacks,
+            racksBookedByApprovedDecisions: reservedRacks(d, i.id),
             costPerRackUsd: i.costPerRack
           })),
           demand: d.demand
@@ -298,7 +300,12 @@ export function createTools(ctx: ToolContext) {
         return {
           summary:
             `Approved and saved as ${saved.id}. ${draft.summary}` +
-            (saved.supersedes ? ` Replaces earlier decision ${saved.supersedes}.` : ""),
+            (saved.supersedes ? ` Replaces earlier decision ${saved.supersedes}.` : "") +
+            (draft.knockOn.length
+              ? ` This holds integrator capacity, which pushes back ${draft.knockOn
+                  .map((k) => `${k.demandId} by ${k.daysLater} days${k.becomesLate ? " (now late)" : ""}`)
+                  .join(", ")}.`
+              : ""),
           decisionId: saved.id,
           supersedes: saved.supersedes,
           isRecommendedOption: draft.isRecommended
