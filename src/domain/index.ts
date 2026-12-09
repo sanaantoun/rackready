@@ -6,3 +6,4 @@ export * from "./options";
 export * from "./readiness";
 export * from "./shortage";
 export * from "./tariff";
+export * from "./allocation";

@@ -11,14 +11,11 @@ import { withDedupedStreams } from "./lib/workers-ai";
 import { PlanRepo, seedVersionOf, type Sql } from "./db/repo";
 import { SEED } from "./data/seed";
 import { shortageReport } from "./domain";
+import { createTools } from "./tools";
+import { systemPrompt } from "./prompts";
 
 /** Workers AI model used for chat and tool calling. */
 export const MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-
-const SYSTEM_PROMPT = `You are RackReady, a supply chain planning assistant for a data center hardware program.
-You help plan the flow of server and network hardware from L10 (server manufacturing) into L11 (full rack integration).
-All data you work with is synthetic. Be concise and use plain numbers.
-If you don't have a tool for something, say so instead of guessing.`;
 
 export class RackReadyAgent extends AIChatAgent<Env> {
   maxPersistedMessages = 100;
@@ -56,24 +53,35 @@ export class RackReadyAgent extends AIChatAgent<Env> {
   }
 
   async onChatMessage(_onFinish: unknown, options?: OnChatMessageOptions) {
+    const repo = this.repo;
     const workersai = createWorkersAI({
       binding: withDedupedStreams(this.env.AI)
     });
 
     const result = streamText({
       model: workersai(MODEL_ID, { sessionAffinity: this.sessionAffinity }),
-      system: SYSTEM_PROMPT,
+      system: systemPrompt(repo.loadPlanData()),
       temperature: 0.2,
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),
         toolCalls: "before-last-2-messages"
       }),
-      tools: {},
+      tools: createTools({
+        loadPlan: () => repo.loadPlanData(),
+        saveScenario: (kind, input, result) =>
+          repo.saveScenario(kind, input, result)
+      }),
       stopWhen: stepCountIs(5),
       abortSignal: options?.abortSignal
     });
 
-    return result.toUIMessageStreamResponse();
+    return result.toUIMessageStreamResponse({
+      // Default masks every error as "An error occurred."; log and surface it.
+      onError: (error) => {
+        console.error("[RackReadyAgent] stream error:", error);
+        return error instanceof Error ? error.message : String(error);
+      }
+    });
   }
 }
 

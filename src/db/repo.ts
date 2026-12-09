@@ -162,6 +162,12 @@ export class PlanRepo {
     };
   }
 
+  saveScenario(kind: string, input: unknown, result: unknown): string {
+    const id = `SCN-${crypto.randomUUID().slice(0, 8)}`;
+    this.sql`INSERT INTO scenarios VALUES (${id}, ${new Date().toISOString()}, ${kind}, ${JSON.stringify(input)}, ${JSON.stringify(result)})`;
+    return id;
+  }
+
   counts(): Record<string, number> {
     const out: Record<string, number> = {};
     for (const t of ["parts", "inbound_supply", "assemblies", "rack_configs", "integrators", "regions", "demand", "decision_log", "scenarios", "readiness_runs", "shortage_reviews"]) {
