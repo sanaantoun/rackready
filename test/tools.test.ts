@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { createTools, resolveRequest } from "../src/tools";
 import { SEED } from "../src/data/seed";
 import { checkReadiness, PlanInputError, type ReadinessRequest } from "../src/domain";
+import type { DecisionDraft } from "../src/decisions";
+
+const recorded: DecisionDraft[] = [];
 
 const ctx = {
   loadPlan: () => structuredClone(SEED),
@@ -11,7 +14,11 @@ const ctx = {
     status: "complete" as const,
     runId: "RDY-test",
     result: checkReadiness(SEED, request)
-  })
+  }),
+  recordDecision: (draft: DecisionDraft) => {
+    recorded.push(draft);
+    return { id: "DEC-test", supersedes: null } as never;
+  }
 };
 // Tools are executed directly here; the AI SDK passes (args, options).
 const run = (t: { execute?: unknown }, args: unknown) =>
@@ -64,5 +71,24 @@ describe("chat tools", () => {
     const out = await run(tools.runTariffScenario, { integratorId: "INT-APAC", tariffPct: 25 });
     expect(out.scenarioId).toBe("SCN-test");
     expect(out.summary).toMatch(/25% tariff on INT-APAC adds \$/);
+  });
+
+  it("proposeAllocationDecision requires approval and saves only on execute", async () => {
+    expect(tools.proposeAllocationDecision.needsApproval).toBe(true);
+    const out = await run(tools.proposeAllocationDecision, {
+      demandId: "DMD-003",
+      optionId: "l11:int-apac",
+      rationale: "Cheapest on-time option"
+    });
+    expect(out.decisionId).toBe("DEC-test");
+    expect(out.summary).toMatch(/^Approved and saved as DEC-test\. Allocate 4 x RK-CMP-48 to EU-CENTRAL/);
+    expect(recorded.at(-1)?.optionId).toBe("L11:INT-APAC");
+  });
+
+  it("proposeAllocationDecision rejects an unknown option with the valid ids", async () => {
+    const before = recorded.length;
+    const out = await run(tools.proposeAllocationDecision, { demandId: "DMD-003", optionId: "L11:INT-XYZ", rationale: "x" });
+    expect(out.error).toMatch(/Valid: .*DIRECT/);
+    expect(recorded.length).toBe(before);
   });
 });

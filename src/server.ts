@@ -11,6 +11,7 @@ import { withDedupedStreams } from "./lib/workers-ai";
 import { PlanRepo, seedVersionOf, type Sql } from "./db/repo";
 import { SEED } from "./data/seed";
 import {
+  PlanInputError,
   shortageReport,
   validateReadinessRequest,
   withDemandMatch,
@@ -18,7 +19,8 @@ import {
   type ReadinessRequest,
   type ReadinessResult
 } from "./domain";
-import { createTools } from "./tools";
+import { createTools, resolveRequest } from "./tools";
+import { draftDecision, type DecisionDraft, type DecisionInput } from "./decisions";
 import { systemPrompt } from "./prompts";
 import {
   addRun,
@@ -56,6 +58,8 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
     const repo = this.repo;
     repo.ensureSchema();
     if (repo.seedVersion() !== seedVersionOf(SEED)) repo.seed(SEED);
+    // Older persisted state may predate the decision log; always resync from SQL.
+    this.setState({ ...INITIAL_STATE, ...this.state, decisions: repo.listDecisions() });
   }
 
   /** Snapshot of plan data for the UI and debugging. */
@@ -77,7 +81,29 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
   @callable()
   resetPlanData() {
     this.repo.seed(SEED, { clearHistory: true });
+    this.setState({ ...this.state, decisions: [], readinessRuns: [] });
     return this.repo.counts();
+  }
+
+  // ── Decisions (human-in-the-loop) ────────────────────────────────────
+
+  /** Preview for the approval card: the decision exactly as it would be saved. */
+  @callable()
+  previewDecision(input: DecisionInput): { draft: DecisionDraft } | { error: string } {
+    try {
+      const d = this.repo.loadPlanData();
+      return { draft: draftDecision(d, resolveRequest(d, input), input.optionId, input.rationale ?? "") };
+    } catch (e) {
+      if (e instanceof PlanInputError) return { error: e.message };
+      throw e;
+    }
+  }
+
+  /** Called only from the approved tool execution. */
+  recordDecision(draft: DecisionDraft) {
+    const saved = this.repo.insertDecision(draft);
+    this.setState({ ...this.state, decisions: this.repo.listDecisions() });
+    return saved;
   }
 
   // ── Readiness Workflow ───────────────────────────────────────────────
@@ -173,7 +199,8 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
         saveScenario: (kind, input, result) =>
           repo.saveScenario(kind, input, result),
         runReadiness: async (request) =>
-          this.waitForReadiness(await this.startReadinessCheck(request))
+          this.waitForReadiness(await this.startReadinessCheck(request)),
+        recordDecision: (draft) => this.recordDecision(draft)
       }),
       stopWhen: stepCountIs(5),
       abortSignal: options?.abortSignal
