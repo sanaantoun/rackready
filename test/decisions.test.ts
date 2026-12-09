@@ -1,19 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DatabaseSync } from "node:sqlite";
 import { SEED } from "../src/data/seed";
 import { draftDecision, findOption } from "../src/decisions";
-import { PlanRepo, type Sql } from "../src/db/repo";
+import { PlanRepo } from "../src/db/repo";
+import { memorySql } from "./helpers/sql";
 import { resolveRequest } from "../src/tools";
 import { simulateAllocation } from "../src/domain";
-
-/** Adapter from node:sqlite to the agent's this.sql tagged template. */
-function memorySql(): Sql {
-  const db = new DatabaseSync(":memory:");
-  return ((strings: TemplateStringsArray, ...values: unknown[]) => {
-    const stmt = db.prepare(strings.join("?"));
-    return /^\s*(SELECT|WITH)/i.test(strings[0]) ? stmt.all(...(values as never[])) : (stmt.run(...(values as never[])), []);
-  }) as Sql;
-}
 
 describe("decision drafts", () => {
   const req = resolveRequest(SEED, { demandId: "DMD-003" });

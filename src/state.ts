@@ -2,6 +2,7 @@
 import type { ReadinessRequest } from "./domain";
 import type { DecisionView } from "./decisions";
 import type { DemandBoardRow } from "./board";
+import type { ReviewView } from "./review";
 import { READINESS_STEPS, type ReadinessProgress } from "./workflows/readiness";
 
 export interface ReadinessRunView {
@@ -20,9 +21,12 @@ export interface AgentState {
   decisions: DecisionView[]; // approved allocation decisions, newest first
   planAsOf: string | null; // planning date of the loaded plan
   demandBoard: DemandBoardRow[]; // one row per open demand line, by due date
+  reviews: ReviewView[]; // weekly shortage reviews, newest first
+  nextReviewAt: string | null; // next scheduled weekly review (ISO)
+  reviewRunning: boolean;
 }
 
-export const INITIAL_STATE: AgentState = { readinessRuns: [], decisions: [], planAsOf: null, demandBoard: [] };
+export const INITIAL_STATE: AgentState = { readinessRuns: [], decisions: [], planAsOf: null, demandBoard: [], reviews: [], nextReviewAt: null, reviewRunning: false };
 const MAX_RUNS = 5;
 
 export function newRunView(runId: string, request: ReadinessRequest): ReadinessRunView {

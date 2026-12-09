@@ -4,6 +4,7 @@
  */
 import type { PlanData } from "../domain/types";
 import type { DecisionDraft, DecisionView } from "../decisions";
+import type { ReviewView } from "../review";
 
 function toDecisionView(id: string, createdAt: string, p: DecisionDraft & { supersedes: string | null }): DecisionView {
   return {
@@ -214,6 +215,25 @@ export class PlanRepo {
     return this.sql<{ id: string; created_at: string; payload_json: string }>`
       SELECT id, created_at, payload_json FROM decision_log ORDER BY created_at DESC, rowid DESC LIMIT ${limit}`.map((row) =>
       toDecisionView(row.id, row.created_at, JSON.parse(row.payload_json))
+    );
+  }
+
+  // ── Shortage reviews (weekly job) ───────────────────────────────────
+
+  insertReview(review: Omit<ReviewView, "id" | "createdAt">): ReviewView {
+    const id = `REV-${crypto.randomUUID().slice(0, 8)}`;
+    const createdAt = new Date().toISOString();
+    const full: ReviewView = { id, createdAt, ...review };
+    this.sql`INSERT INTO shortage_reviews (id, created_at, report_json, summary)
+      VALUES (${id}, ${createdAt}, ${JSON.stringify(full)}, ${review.summary})`;
+    return full;
+  }
+
+  /** Newest first. */
+  listReviews(limit = 10): ReviewView[] {
+    return this.sql<{ report_json: string }>`
+      SELECT report_json FROM shortage_reviews ORDER BY created_at DESC, rowid DESC LIMIT ${limit}`.map((r) =>
+      JSON.parse(r.report_json) as ReviewView
     );
   }
 

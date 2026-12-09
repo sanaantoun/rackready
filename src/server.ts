@@ -3,6 +3,7 @@ import { callable, routeAgentRequest } from "agents";
 import { AIChatAgent, type OnChatMessageOptions } from "@cloudflare/ai-chat";
 import {
   convertToModelMessages,
+  generateText,
   pruneMessages,
   stepCountIs,
   streamText
@@ -24,6 +25,15 @@ import { demandBoard } from "./board";
 import { draftDecision, type DecisionDraft, type DecisionInput } from "./decisions";
 import { systemPrompt } from "./prompts";
 import {
+  buildReviewFacts,
+  compareFacts,
+  fallbackSummary,
+  REVIEW_SYSTEM_PROMPT,
+  reviewUserPrompt,
+  type ReviewTrigger,
+  type ReviewView
+} from "./review";
+import {
   addRun,
   applyProgress,
   INITIAL_STATE,
@@ -39,6 +49,10 @@ export { ReadinessWorkflow } from "./workflows/readiness";
 export const MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 const READINESS_WORKFLOW = "READINESS_WORKFLOW";
+/** Weekly shortage review: Mondays 13:00 UTC (08:00 US Eastern). */
+const WEEKLY_REVIEW_CRON = "0 13 * * 1";
+/** Cap on the executive-summary LLM call; the fallback summary is used after this. */
+const REVIEW_LLM_TIMEOUT_MS = 30_000;
 /** How long the chat tool waits for the Workflow before answering "still running". */
 const READINESS_WAIT_MS = 45_000;
 
@@ -59,7 +73,9 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
     const repo = this.repo;
     repo.ensureSchema();
     if (repo.seedVersion() !== seedVersionOf(SEED)) repo.seed(SEED);
-    this.refreshPlanState();
+    // Cron schedules are idempotent: this returns the existing row on every wake.
+    await this.schedule(WEEKLY_REVIEW_CRON, "weeklyShortageReview");
+    this.refreshPlanState({ reviewRunning: false });
   }
 
   /** Recompute the plan-derived parts of synced state from SQL. */
@@ -74,8 +90,65 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
       ...extra,
       decisions,
       planAsOf: data.asOf,
-      demandBoard: demandBoard(data, decisions)
+      demandBoard: demandBoard(data, decisions),
+      reviews: repo.listReviews(5),
+      nextReviewAt: this.nextReviewAt()
     });
+  }
+
+  private nextReviewAt(): string | null {
+    const s = this.getSchedules({ type: "cron" }).find((x) => x.callback === "weeklyShortageReview");
+    return s ? new Date(s.time * 1000).toISOString() : null;
+  }
+
+  // ── Weekly shortage review ───────────────────────────────────────────
+
+  /** Cron callback (see WEEKLY_REVIEW_CRON). */
+  async weeklyShortageReview() {
+    const review = await this.runShortageReview("weekly");
+    this.broadcast(
+      JSON.stringify({ type: "scheduled-task", description: `Weekly shortage review ${review.id} is ready.` })
+    );
+  }
+
+  /** "Run now" button. */
+  @callable()
+  async runShortageReviewNow(): Promise<ReviewView> {
+    return this.runShortageReview("manual");
+  }
+
+  async runShortageReview(trigger: ReviewTrigger): Promise<ReviewView> {
+    const repo = this.repo;
+    this.setState({ ...this.state, reviewRunning: true });
+    try {
+      const facts = buildReviewFacts(repo.loadPlanData(), repo.listDecisions());
+      const change = compareFacts(facts, repo.listReviews(1)[0]?.facts ?? null);
+      let summary = fallbackSummary(facts, change);
+      let summarySource: ReviewView["summarySource"] = "fallback";
+      try {
+        const workersai = createWorkersAI({ binding: this.env.AI });
+        const { text } = await generateText({
+          model: workersai(MODEL_ID),
+          system: REVIEW_SYSTEM_PROMPT,
+          prompt: reviewUserPrompt(facts, change),
+          temperature: 0.2,
+          maxOutputTokens: 400,
+          abortSignal: AbortSignal.timeout(REVIEW_LLM_TIMEOUT_MS)
+        });
+        if (text.trim()) {
+          summary = text.trim();
+          summarySource = "llm";
+        }
+      } catch (e) {
+        console.error("[RackReadyAgent] review summary LLM failed, using fallback:", e);
+      }
+      const review = repo.insertReview({ trigger, summary, summarySource, facts, change });
+      this.refreshPlanState({ reviewRunning: false });
+      return review;
+    } catch (e) {
+      this.setState({ ...this.state, reviewRunning: false });
+      throw e;
+    }
   }
 
   /** Snapshot of plan data for the UI and debugging. */
