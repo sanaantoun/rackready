@@ -11,6 +11,8 @@ import {
   rackHardwareValue,
   runTariffScenario,
   shortageReport,
+  simulateAllocation,
+  bestSplit,
   type FulfilmentOption,
   type PlanData
 } from "../src/domain";
@@ -203,5 +205,35 @@ describe("tariff scenario (seed)", () => {
   it("rejects unknown integrators and bad percentages", () => {
     expect(() => runTariffScenario(SEED, "INT-NOPE", 10)).toThrow(/Unknown integrator/);
     expect(() => runTariffScenario(SEED, "INT-APAC", -5)).toThrow(PlanInputError);
+  });
+});
+
+describe("allocation simulation", () => {
+  it("splitting across two integrators beats either one alone when capacity is the bottleneck", () => {
+    const d = fixture();
+    d.integrators[0].capacityRacksPerWeek = 1;
+    d.integrators.push({ ...d.integrators[0], id: "I2", name: "Int 2" });
+    const req = { configId: "R1", qty: 2, regionId: "RA", dueDate: "2027-01-31" };
+    const split = bestSplit(d, req, "2027-01-10")!;
+    expect(split.allocation).toEqual({ I1: 1, I2: 1 });
+    // Each builds 1 rack in 1 week: L10 done 01-15 -> ship 01-22 -> live 01-24 (alone: 2 weeks -> 01-31)
+    expect(split.liveReady).toBe("2027-01-24");
+
+    const sim = simulateAllocation(d, req);
+    expect(sim.options.map((o) => o.kind).sort()).toEqual(["direct-ship", "l11", "l11", "split"]);
+    expect(sim.options[0].rank).toBe(1);
+  });
+
+  it("returns no split for a single rack", () => {
+    const d = fixture();
+    d.integrators.push({ ...d.integrators[0], id: "I2" });
+    expect(bestSplit(d, { configId: "R1", qty: 1, regionId: "RA", dueDate: "2027-01-31" }, "2027-01-10")).toBeNull();
+  });
+
+  it("on seed data, compares direct ship, both integrators and a split", () => {
+    const sim = simulateAllocation(SEED, { configId: "RK-CMP-48", qty: 6, regionId: "NA-EAST", dueDate: "2027-02-15" });
+    expect(sim.request.demandId).toBe("DMD-001");
+    expect(sim.options).toHaveLength(4);
+    expect(sim.options.some((o) => o.kind === "split")).toBe(true);
   });
 });

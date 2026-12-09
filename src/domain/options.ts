@@ -12,8 +12,10 @@ export interface OptionCost {
 
 export interface FulfilmentOption {
   id: string; // "L11:INT-APAC" | "DIRECT"
-  kind: "l11" | "direct-ship";
+  kind: "l11" | "direct-ship" | "split";
   integratorId?: string;
+  /** For split options: racks per integrator id. */
+  allocation?: Record<string, number>;
   label: string;
   qty: number;
   materialReady: ISODate;
