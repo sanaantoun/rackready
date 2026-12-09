@@ -7,6 +7,7 @@ import {
   stepCountIs,
   streamText
 } from "ai";
+import { withDedupedStreams } from "./lib/workers-ai";
 
 /** Workers AI model used for chat and tool calling. */
 export const MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -20,7 +21,9 @@ export class RackReadyAgent extends AIChatAgent<Env> {
   maxPersistedMessages = 100;
 
   async onChatMessage(_onFinish: unknown, options?: OnChatMessageOptions) {
-    const workersai = createWorkersAI({ binding: this.env.AI });
+    const workersai = createWorkersAI({
+      binding: withDedupedStreams(this.env.AI)
+    });
 
     const result = streamText({
       model: workersai(MODEL_ID, { sessionAffinity: this.sessionAffinity }),
