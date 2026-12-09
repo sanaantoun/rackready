@@ -3,6 +3,28 @@
  * on the agent's embedded SQLite (this.sql).
  */
 import type { PlanData } from "../domain/types";
+import type { DecisionDraft, DecisionView } from "../decisions";
+
+function toDecisionView(id: string, createdAt: string, p: DecisionDraft & { supersedes: string | null }): DecisionView {
+  return {
+    id,
+    createdAt,
+    demandId: p.request.demandId ?? null,
+    configId: p.request.configId,
+    regionId: p.request.regionId,
+    qty: p.request.qty,
+    dueDate: p.request.dueDate,
+    optionId: p.optionId,
+    optionLabel: p.optionLabel,
+    integratorId: p.integratorId,
+    totalCost: p.totalCost,
+    liveReady: p.liveReady,
+    onTime: p.onTime,
+    slackDays: p.slackDays,
+    rationale: p.rationale,
+    supersedes: p.supersedes
+  };
+}
 
 type SqlValue = string | number | boolean | null;
 export type Sql = <T = Record<string, SqlValue>>(
@@ -166,6 +188,33 @@ export class PlanRepo {
     const id = `SCN-${crypto.randomUUID().slice(0, 8)}`;
     this.sql`INSERT INTO scenarios VALUES (${id}, ${new Date().toISOString()}, ${kind}, ${JSON.stringify(input)}, ${JSON.stringify(result)})`;
     return id;
+  }
+
+  // ── Decision log (approved allocations only) ───────────────────────
+
+  /** Append an approved decision. A later decision for the same demand line supersedes the earlier one. */
+  insertDecision(draft: DecisionDraft): DecisionView {
+    const id = `DEC-${crypto.randomUUID().slice(0, 8)}`;
+    const createdAt = new Date().toISOString();
+    const r = draft.request;
+    const prev = r.demandId
+      ? this.sql<{ id: string }>`SELECT id FROM decision_log WHERE demand_id = ${r.demandId} ORDER BY created_at DESC, rowid DESC LIMIT 1`[0]
+      : undefined;
+    const supersedes = prev?.id ?? null;
+    this.sql`INSERT INTO decision_log (id, created_at, demand_id, config_id, region_id, qty, option_id,
+        integrator_id, total_cost, live_ready, rationale, payload_json)
+      VALUES (${id}, ${createdAt}, ${r.demandId ?? null}, ${r.configId}, ${r.regionId}, ${r.qty}, ${draft.optionId},
+        ${draft.integratorId}, ${draft.totalCost}, ${draft.liveReady}, ${draft.rationale},
+        ${JSON.stringify({ ...draft, supersedes })})`;
+    return toDecisionView(id, createdAt, { ...draft, supersedes });
+  }
+
+  /** Newest first. */
+  listDecisions(limit = 50): DecisionView[] {
+    return this.sql<{ id: string; created_at: string; payload_json: string }>`
+      SELECT id, created_at, payload_json FROM decision_log ORDER BY created_at DESC, rowid DESC LIMIT ${limit}`.map((row) =>
+      toDecisionView(row.id, row.created_at, JSON.parse(row.payload_json))
+    );
   }
 
   // ── Readiness runs (Workflow) ──────────────────────────────────────

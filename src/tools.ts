@@ -6,6 +6,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { SEED } from "./data/seed";
+import { draftDecision, type DecisionDraft, type DecisionView } from "./decisions";
 import {
   PlanInputError,
   runTariffScenario,
@@ -27,6 +28,8 @@ export interface ToolContext {
   saveScenario(kind: string, input: unknown, result: unknown): string;
   /** Runs the ReadinessWorkflow and waits (bounded) for its result. */
   runReadiness(request: ReadinessRequest): Promise<ReadinessRunOutcome>;
+  /** Write an approved decision to the decision log. */
+  recordDecision(draft: DecisionDraft): DecisionView;
 }
 
 // Enums give the model a closed set of valid ids instead of free text.
@@ -256,6 +259,32 @@ export function createTools(ctx: ToolContext) {
           gatingSkus: sim.gatingSkus,
           recommendedOptionId: sim.recommendation.id,
           options: sim.options.map((o) => compactOption(o, sim.cheapestTotal))
+        };
+      })
+    }),
+
+    proposeAllocationDecision: tool({
+      description:
+        "Record an allocation decision (which fulfilment option an order goes to) in the decision log. The planner must approve it in the UI before it is saved. Only call when the user asks to commit, approve, book or go with an option.",
+      inputSchema: allocationInput.extend({
+        optionId: z
+          .string()
+          .describe('Option id from checkMaterialReadiness/simulateAllocation, e.g. "L11:INT-AMER", "L11:INT-APAC", "DIRECT", or "SPLIT"'),
+        rationale: z.string().describe("One sentence on why this option, in the user's terms")
+      }),
+      needsApproval: true,
+      execute: safe((args: AllocationArgs & { optionId: string; rationale: string }) => {
+        const d = ctx.loadPlan();
+        // Re-drafted at execution so the saved numbers match the current plan.
+        const draft = draftDecision(d, resolveRequest(d, args), args.optionId, args.rationale);
+        const saved = ctx.recordDecision(draft);
+        return {
+          summary:
+            `Approved and saved as ${saved.id}. ${draft.summary}` +
+            (saved.supersedes ? ` Replaces earlier decision ${saved.supersedes}.` : ""),
+          decisionId: saved.id,
+          supersedes: saved.supersedes,
+          isRecommendedOption: draft.isRecommended
         };
       })
     }),

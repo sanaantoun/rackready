@@ -1,5 +1,6 @@
 /** Agent state, synced to every connected client (useAgent onStateUpdate). */
 import type { ReadinessRequest } from "./domain";
+import type { DecisionView } from "./decisions";
 import { READINESS_STEPS, type ReadinessProgress } from "./workflows/readiness";
 
 export interface ReadinessRunView {
@@ -15,9 +16,10 @@ export interface ReadinessRunView {
 
 export interface AgentState {
   readinessRuns: ReadinessRunView[]; // newest first, capped
+  decisions: DecisionView[]; // approved allocation decisions, newest first
 }
 
-export const INITIAL_STATE: AgentState = { readinessRuns: [] };
+export const INITIAL_STATE: AgentState = { readinessRuns: [], decisions: [] };
 const MAX_RUNS = 5;
 
 export function newRunView(runId: string, request: ReadinessRequest): ReadinessRunView {

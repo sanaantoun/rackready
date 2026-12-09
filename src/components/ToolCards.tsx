@@ -1,0 +1,304 @@
+import { useEffect, useState } from "react";
+import { getToolName, isToolUIPart, type UIMessage } from "ai";
+import { Badge, Button, Surface, Text } from "@cloudflare/kumo";
+import {
+  CheckCircleIcon,
+  CircleNotchIcon,
+  GearIcon,
+  ScalesIcon,
+  WarningCircleIcon,
+  XCircleIcon
+} from "@phosphor-icons/react";
+import type { DecisionDraft, DecisionInput } from "../decisions";
+
+export type PreviewDecision = (input: DecisionInput) => Promise<{ draft: DecisionDraft } | { error: string }>;
+type ApprovalResponse = (response: { id: string; approved: boolean }) => void;
+
+const TOOL_LABELS: Record<string, string> = {
+  checkMaterialReadiness: "Readiness check",
+  simulateAllocation: "Allocation options",
+  getShortageReport: "Shortage report",
+  runTariffScenario: "Tariff scenario",
+  getPlanOverview: "Plan overview",
+  proposeAllocationDecision: "Allocation decision"
+};
+const labelFor = (name: string) => TOOL_LABELS[name] ?? name;
+
+const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const slack = (days: number) => (days >= 0 ? `${days}d early` : `${-days}d late`);
+
+function Card({ tone = "default", children }: { tone?: "default" | "warning" | "danger"; children: React.ReactNode }) {
+  const ring = tone === "warning" ? "ring-2 ring-kumo-warning" : tone === "danger" ? "ring-2 ring-kumo-danger" : "ring ring-kumo-line";
+  return (
+    <div className="flex justify-start">
+      <Surface className={`w-full max-w-[85%] px-4 py-3 rounded-xl ${ring}`}>{children}</Surface>
+    </div>
+  );
+}
+
+function CardHeader({ icon, title, badge }: { icon: React.ReactNode; title: string; badge?: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 mb-1.5">
+      {icon}
+      <Text size="xs" variant="secondary" bold>
+        {title}
+      </Text>
+      {badge}
+    </div>
+  );
+}
+
+function RawData({ input, output }: { input: unknown; output?: unknown }) {
+  return (
+    <details className="mt-2">
+      <summary className="text-xs text-kumo-subtle cursor-pointer select-none">Show raw data</summary>
+      <pre className="mt-1 font-mono text-[11px] text-kumo-subtle whitespace-pre-wrap overflow-auto max-h-64">
+        {JSON.stringify({ input, output }, null, 2)}
+      </pre>
+    </details>
+  );
+}
+
+type OptionRow = { rank?: number; optionId: string; label: string; liveReady: string; onTime: boolean; slackDays: number; totalCostUsd: number };
+type ShortageRow = { sku: string; severity: string; lateQty: number; uncoveredQty: number; impactedDemand: string[]; valueAtRiskUsd: number };
+
+function OptionsTable({ options }: { options: OptionRow[] }) {
+  return (
+    <table className="w-full mt-2 text-xs">
+      <thead className="text-kumo-subtle text-left">
+        <tr>
+          <th className="font-medium py-1 pr-2">#</th>
+          <th className="font-medium py-1 pr-2">Option</th>
+          <th className="font-medium py-1 pr-2">Live-ready</th>
+          <th className="font-medium py-1 pr-2">vs due</th>
+          <th className="font-medium py-1 text-right">Cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        {options.map((o) => (
+          <tr key={o.optionId} className="border-t border-kumo-line align-top">
+            <td className="py-1 pr-2 text-kumo-subtle">{o.rank}</td>
+            <td className="py-1 pr-2 text-kumo-default">
+              {o.label}
+              <span className="block font-mono text-[10px] text-kumo-subtle">{o.optionId}</span>
+            </td>
+            <td className="py-1 pr-2 whitespace-nowrap">{o.liveReady}</td>
+            <td className={`py-1 pr-2 whitespace-nowrap ${o.onTime ? "text-kumo-success" : "text-kumo-danger"}`}>{slack(o.slackDays)}</td>
+            <td className="py-1 text-right whitespace-nowrap">{money(o.totalCostUsd)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ShortageTable({ rows }: { rows: ShortageRow[] }) {
+  return (
+    <table className="w-full mt-2 text-xs">
+      <thead className="text-kumo-subtle text-left">
+        <tr>
+          <th className="font-medium py-1 pr-2">Part</th>
+          <th className="font-medium py-1 pr-2">Severity</th>
+          <th className="font-medium py-1 pr-2">Issue</th>
+          <th className="font-medium py-1 pr-2">Demand hit</th>
+          <th className="font-medium py-1 text-right">At risk</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((s) => (
+          <tr key={s.sku} className="border-t border-kumo-line align-top">
+            <td className="py-1 pr-2 font-mono">{s.sku}</td>
+            <td className={`py-1 pr-2 ${s.severity === "critical" ? "text-kumo-danger" : "text-kumo-default"}`}>{s.severity}</td>
+            <td className="py-1 pr-2">{s.uncoveredQty ? `${s.uncoveredQty} need new PO` : `${s.lateQty} late`}</td>
+            <td className="py-1 pr-2">{s.impactedDemand.join(", ")}</td>
+            <td className="py-1 text-right whitespace-nowrap">{money(s.valueAtRiskUsd)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ResultCard({ toolName, input, output }: { toolName: string; input: unknown; output: unknown }) {
+  const o = (output ?? {}) as Record<string, unknown>;
+  if (typeof o.error === "string") {
+    return (
+      <Card>
+        <CardHeader icon={<WarningCircleIcon size={14} className="text-kumo-warning" />} title={labelFor(toolName)} badge={<Badge variant="secondary">Needs different input</Badge>} />
+        <Text size="xs" variant="secondary">{o.error}</Text>
+        <RawData input={input} output={output} />
+      </Card>
+    );
+  }
+  const saved = toolName === "proposeAllocationDecision" && typeof o.decisionId === "string";
+  return (
+    <Card>
+      <CardHeader
+        icon={saved ? <CheckCircleIcon size={14} weight="fill" className="text-kumo-success" /> : <GearIcon size={14} className="text-kumo-inactive" />}
+        title={labelFor(toolName)}
+        badge={saved ? <Badge variant="primary">Saved {o.decisionId as string}</Badge> : <Badge variant="secondary">Done</Badge>}
+      />
+      {typeof o.summary === "string" && <p className="text-sm text-kumo-default leading-snug">{o.summary}</p>}
+      {Array.isArray(o.options) && <OptionsTable options={o.options as OptionRow[]} />}
+      {Array.isArray(o.shortages) && <ShortageTable rows={o.shortages as ShortageRow[]} />}
+      <RawData input={input} output={output} />
+    </Card>
+  );
+}
+
+function DecisionApprovalCard({
+  input,
+  approvalId,
+  previewDecision,
+  respond
+}: {
+  input: DecisionInput;
+  approvalId?: string;
+  previewDecision: PreviewDecision;
+  respond: ApprovalResponse;
+}) {
+  const [preview, setPreview] = useState<{ draft: DecisionDraft } | { error: string } | null>(null);
+  const key = JSON.stringify(input);
+  useEffect(() => {
+    let live = true;
+    previewDecision(input)
+      .then((p) => live && setPreview(p))
+      .catch((e: unknown) => live && setPreview({ error: e instanceof Error ? e.message : String(e) }));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const draft = preview && "draft" in preview ? preview.draft : null;
+  const decide = (approved: boolean) => approvalId && respond({ id: approvalId, approved });
+
+  return (
+    <Card tone="warning">
+      <CardHeader icon={<ScalesIcon size={14} className="text-kumo-warning" />} title="Approve allocation decision?" />
+      {!preview && (
+        <div className="flex items-center gap-1.5 text-xs text-kumo-subtle py-2">
+          <CircleNotchIcon size={14} className="animate-spin" /> Checking against the current plan…
+        </div>
+      )}
+      {preview && "error" in preview && (
+        <p className="text-sm text-kumo-danger py-1">This decision can't be saved as proposed: {preview.error}</p>
+      )}
+      {draft && (
+        <div className="space-y-2 text-sm">
+          <div className="text-kumo-default font-medium">
+            {draft.request.demandId ? `${draft.request.demandId}: ` : ""}
+            {draft.request.qty} x {draft.request.configId} to {draft.request.regionId}, due {draft.request.dueDate}
+          </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+            <dt className="text-kumo-subtle">Option</dt>
+            <dd className="text-kumo-default">
+              {draft.optionLabel} <span className="font-mono text-kumo-subtle">({draft.optionId})</span>
+            </dd>
+            <dt className="text-kumo-subtle">Live-ready</dt>
+            <dd className={draft.onTime ? "text-kumo-success" : "text-kumo-danger"}>
+              {draft.liveReady} ({slack(draft.slackDays)})
+            </dd>
+            <dt className="text-kumo-subtle">Total cost</dt>
+            <dd className="text-kumo-default">
+              {money(draft.totalCost)} ({money(draft.costPerRack)} per rack)
+            </dd>
+            <dt className="text-kumo-subtle">Rationale</dt>
+            <dd className="text-kumo-default">{draft.rationale}</dd>
+          </dl>
+          {!draft.isRecommended && (
+            <div className="flex items-center gap-1.5 text-xs text-kumo-warning">
+              <WarningCircleIcon size={14} /> Not the top-ranked option (that is {draft.recommendedOptionId}).
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex gap-2 mt-3">
+        <Button variant="primary" size="sm" icon={<CheckCircleIcon size={14} />} disabled={!draft} onClick={() => decide(true)}>
+          Approve and save
+        </Button>
+        <Button variant="secondary" size="sm" icon={<XCircleIcon size={14} />} onClick={() => decide(false)}>
+          Reject
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+export function ToolPartView({
+  part,
+  addToolApprovalResponse,
+  previewDecision
+}: {
+  part: UIMessage["parts"][number];
+  addToolApprovalResponse: ApprovalResponse;
+  previewDecision: PreviewDecision;
+}) {
+  if (!isToolUIPart(part)) return null;
+  const toolName = getToolName(part);
+
+  if (part.state === "output-available") {
+    return <ResultCard toolName={toolName} input={part.input} output={part.output} />;
+  }
+
+  if ("approval" in part && part.state === "approval-requested") {
+    const approvalId = (part.approval as { id?: string })?.id;
+    if (toolName === "proposeAllocationDecision") {
+      return (
+        <DecisionApprovalCard
+          input={part.input as DecisionInput}
+          approvalId={approvalId}
+          previewDecision={previewDecision}
+          respond={addToolApprovalResponse}
+        />
+      );
+    }
+    return (
+      <Card tone="warning">
+        <CardHeader icon={<GearIcon size={14} className="text-kumo-warning" />} title={`Approval needed: ${labelFor(toolName)}`} />
+        <RawData input={part.input} />
+        <div className="flex gap-2 mt-3">
+          <Button variant="primary" size="sm" onClick={() => approvalId && addToolApprovalResponse({ id: approvalId, approved: true })}>
+            Approve
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => approvalId && addToolApprovalResponse({ id: approvalId, approved: false })}>
+            Reject
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  if (
+    part.state === "output-denied" ||
+    ("approval" in part && (part.approval as { approved?: boolean })?.approved === false)
+  ) {
+    return (
+      <Card>
+        <CardHeader icon={<XCircleIcon size={14} className="text-kumo-danger" />} title={labelFor(toolName)} badge={<Badge variant="secondary">Rejected, not saved</Badge>} />
+      </Card>
+    );
+  }
+
+  if (part.state === "output-error") {
+    return (
+      <Card tone="danger">
+        <CardHeader icon={<XCircleIcon size={14} className="text-kumo-danger" />} title={labelFor(toolName)} badge={<Badge variant="destructive">Error</Badge>} />
+        <Text size="xs" variant="secondary">{part.errorText || "Tool call failed"}</Text>
+      </Card>
+    );
+  }
+
+  if (part.state === "input-available" || part.state === "input-streaming" || part.state === "approval-responded") {
+    return (
+      <Card>
+        <div className="flex items-center gap-2">
+          <GearIcon size={14} className="text-kumo-inactive animate-spin" />
+          <Text size="xs" variant="secondary">Running {labelFor(toolName)}…</Text>
+        </div>
+      </Card>
+    );
+  }
+
+  return null;
+}
