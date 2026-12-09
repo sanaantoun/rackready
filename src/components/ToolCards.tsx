@@ -27,11 +27,11 @@ const labelFor = (name: string) => TOOL_LABELS[name] ?? name;
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const slack = (days: number) => (days >= 0 ? `${days}d early` : `${-days}d late`);
 
-function Card({ tone = "default", children }: { tone?: "default" | "warning" | "danger"; children: React.ReactNode }) {
+function Card({ tone = "default", tour, children }: { tone?: "default" | "warning" | "danger"; tour?: string; children: React.ReactNode }) {
   const ring = tone === "warning" ? "ring-2 ring-kumo-warning" : tone === "danger" ? "ring-2 ring-kumo-danger" : "ring ring-kumo-line";
   return (
     <div className="flex justify-start">
-      <Surface className={`w-full max-w-[85%] px-4 py-3 rounded-xl ${ring}`}>{children}</Surface>
+      <Surface data-tour={tour} className={`w-full max-w-[85%] px-4 py-3 rounded-xl ${ring}`}>{children}</Surface>
     </div>
   );
 }
@@ -223,7 +223,7 @@ function DecisionApprovalCard({
   const decide = (approved: boolean) => approvalId && respond({ id: approvalId, approved });
 
   return (
-    <Card tone="warning">
+    <Card tone="warning" tour="approval">
       <CardHeader icon={<ScalesIcon size={14} className="text-kumo-warning" />} title="Approve allocation decision?" />
       {!preview && (
         <div className="flex items-center gap-1.5 text-xs text-kumo-subtle py-2">

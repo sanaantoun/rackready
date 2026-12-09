@@ -146,6 +146,8 @@ This builds with Vite and runs `wrangler deploy`. It creates the Worker, the Dur
 
 ## Demo script (about 3 minutes)
 
+The app has a **guided tour** built in: click **Start the tour** on the home screen, or the compass button in the header. It goes through the steps below, explaining each feature, highlighting the control you'd use, and offering a **Do it for me** button. It never approves a decision for you. To run the demo by hand:
+
 1. The home screen shows the **demand board** with 6 lines, 4 of them at risk. Click **Options** on DMD-006.
 2. Read the trade-off: Integrator A is 17 days early at the lowest cost, while the alternatives are late or cost more.
 3. Ask "Can we deliver DMD-005 on time?" The **Workflow** bar steps through its stages, and the result shows DIMM-64G gating the line.

@@ -63,7 +63,7 @@ export function CapacityTimeline({ data, onAsk }: { data: Timeline | null; onAsk
   const VERDICT = "w-24 shrink-0 text-right";
 
   return (
-    <div className="space-y-4">
+    <div data-tour="capacity" className="space-y-4">
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-kumo-subtle">
         <span className="flex items-center gap-1.5">
