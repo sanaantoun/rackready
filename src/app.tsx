@@ -6,11 +6,11 @@ import type { RackReadyAgent } from "./server";
 import type { AgentState } from "./state";
 import { WorkflowPanel } from "./components/WorkflowPanel";
 import { DecisionLog } from "./components/DecisionLog";
+import { DemandBoard } from "./components/DemandBoard";
 import { ToolPartView, type PreviewDecision } from "./components/ToolCards";
 import {
   Badge,
   Button,
-  Empty,
   InputArea,
   PoweredByCloudflare,
   Switch,
@@ -23,14 +23,15 @@ import {
   PaperPlaneRightIcon,
   StopIcon,
   TrashIcon,
-  ChatCircleDotsIcon,
   CircleIcon,
   MoonIcon,
   SunIcon,
   BrainIcon,
   CaretDownIcon,
   BugIcon,
-  ScalesIcon
+  ScalesIcon,
+  ListChecksIcon,
+  ArrowCounterClockwiseIcon
 } from "@phosphor-icons/react";
 
 // ── Small components ──────────────────────────────────────────────────
@@ -66,7 +67,8 @@ function Chat() {
   const [connected, setConnected] = useState(false);
   const [input, setInput] = useState("");
   const [showDebug, setShowDebug] = useState(false);
-  const [showDecisions, setShowDecisions] = useState(false);
+  const [panel, setPanel] = useState<"board" | "decisions" | null>(null);
+  const togglePanel = (p: "board" | "decisions") => setPanel((cur) => (cur === p ? null : p));
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const toasts = useKumoToastManager();
@@ -126,6 +128,11 @@ function Chat() {
     }
   }, [isStreaming]);
 
+  const sendText = useCallback(
+    (text: string) => sendMessage({ role: "user", parts: [{ type: "text", text }] }),
+    [sendMessage]
+  );
+
   const send = useCallback(() => {
     const text = input.trim();
     if (!text || isStreaming) return;
@@ -139,6 +146,16 @@ function Chat() {
     [agent]
   );
   const decisions = agentState?.decisions ?? [];
+  const board = agentState?.demandBoard ?? [];
+  const planAsOf = agentState?.planAsOf ?? null;
+  const ask = isStreaming || !connected ? undefined : sendText;
+
+  const resetDemo = useCallback(async () => {
+    if (!window.confirm("Reset the demo? This restores the synthetic plan and clears decisions, Workflow runs and the chat.")) return;
+    await agent.call("resetPlanData", []);
+    clearHistory();
+    toasts.add({ title: "Demo reset", description: "Synthetic plan restored; decision log and chat cleared." });
+  }, [agent, clearHistory, toasts]);
 
   return (
     <div
@@ -146,25 +163,30 @@ function Chat() {
     >
       {/* Header */}
       <header className="px-5 py-4 bg-kumo-base border-b border-kumo-line">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <h1 className="text-lg font-semibold text-kumo-default">
-              <span className="mr-2">🗄️</span>RackReady
-            </h1>
+            <div className="leading-tight">
+              <h1 className="text-lg font-semibold text-kumo-default whitespace-nowrap">
+                <span className="mr-2">🗄️</span>RackReady
+              </h1>
+              {planAsOf && (
+                <span className="block text-[11px] text-kumo-subtle whitespace-nowrap">Plan as of {planAsOf}</span>
+              )}
+            </div>
             <Badge variant="secondary">
               Synthetic data
             </Badge>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5" title={connected ? "Connected" : "Disconnected"}>
               <CircleIcon
                 size={8}
                 weight="fill"
                 className={connected ? "text-kumo-success" : "text-kumo-danger"}
               />
-              <Text size="xs" variant="secondary">
+              <span className="hidden lg:inline text-xs text-kumo-subtle">
                 {connected ? "Connected" : "Disconnected"}
-              </Text>
+              </span>
             </div>
             <div className="flex items-center gap-1.5">
               <BugIcon size={14} className="text-kumo-inactive" />
@@ -176,61 +198,77 @@ function Chat() {
               />
             </div>
             <Button
-              variant={showDecisions ? "primary" : "secondary"}
+              variant={panel === "board" ? "primary" : "secondary"}
+              icon={<ListChecksIcon size={16} />}
+              onClick={() => togglePanel("board")}
+              aria-pressed={panel === "board"}
+            >
+              Board
+            </Button>
+            <Button
+              variant={panel === "decisions" ? "primary" : "secondary"}
               icon={<ScalesIcon size={16} />}
-              onClick={() => setShowDecisions(!showDecisions)}
-              aria-pressed={showDecisions}
+              onClick={() => togglePanel("decisions")}
+              aria-pressed={panel === "decisions"}
             >
               Decisions{decisions.length ? ` (${decisions.length})` : ""}
             </Button>
             <ThemeToggle />
             <Button
               variant="secondary"
+              shape="square"
+              icon={<ArrowCounterClockwiseIcon size={16} />}
+              onClick={resetDemo}
+              aria-label="Reset demo data"
+              title="Reset demo data"
+            />
+            <Button
+              variant="secondary"
+              shape="square"
               icon={<TrashIcon size={16} />}
               onClick={clearHistory}
-            >
-              Clear
-            </Button>
+              aria-label="Clear chat"
+              title="Clear chat"
+            />
           </div>
         </div>
       </header>
 
-      {showDecisions && <DecisionLog decisions={decisions} />}
+      {panel === "decisions" && <DecisionLog decisions={decisions} />}
+      {panel === "board" && messages.length > 0 && (
+        <div className="relative z-10 px-5 py-3 bg-kumo-base border-b border-kumo-line shadow-sm max-h-[45vh] overflow-y-auto">
+          <div className="max-w-3xl mx-auto pl-3 border-l-2 border-kumo-accent">
+            <DemandBoard rows={board} planAsOf={planAsOf} onAsk={ask} />
+          </div>
+        </div>
+      )}
       <WorkflowPanel runs={agentState?.readinessRuns ?? []} />
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
           {messages.length === 0 && (
-            <Empty
-              icon={<ChatCircleDotsIcon size={32} />}
-              title="Start a conversation"
-              contents={
+            <div className="space-y-5">
+              <div className="rounded-xl bg-kumo-base ring ring-kumo-line p-4">
+                <DemandBoard rows={board} planAsOf={planAsOf} onAsk={ask} />
+              </div>
+              <div className="text-center space-y-2">
+                <Text size="xs" variant="secondary">
+                  Or ask the planning agent
+                </Text>
                 <div className="flex flex-wrap justify-center gap-2">
                   {[
-                    "Can we deliver DMD-004 on time?",
                     "Which parts are short right now?",
-                    "Compare options for DMD-001",
-                    "What if a 25% tariff hits Integrator A?"
+                    "What if a 25% tariff hits Integrator A?",
+                    "Can we deliver 2 AI racks to APAC-SG by 2027-04-30?"
                   ].map((prompt) => (
-                    <Button
-                      key={prompt}
-                      variant="outline"
-                      size="sm"
-                      disabled={isStreaming}
-                      onClick={() => {
-                        sendMessage({
-                          role: "user",
-                          parts: [{ type: "text", text: prompt }]
-                        });
-                      }}
-                    >
+                    <Button key={prompt} variant="outline" size="sm" disabled={!ask} onClick={() => ask?.(prompt)}>
                       {prompt}
                     </Button>
                   ))}
                 </div>
-              }
-            />
+              </div>
+            </div>
           )}
 
           {messages.map((message: UIMessage, index: number) => {
@@ -257,6 +295,7 @@ function Chat() {
                         part={part}
                         addToolApprovalResponse={addToolApprovalResponse}
                         previewDecision={previewDecision}
+                        onAction={isStreaming || !connected ? undefined : sendText}
                       />
                     );
                   }

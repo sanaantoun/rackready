@@ -17,18 +17,14 @@ function StepIcon({ status }: { status: string }) {
 }
 
 function RunCard({ run }: { run: ReadinessRunView }) {
-  const r = run.request;
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <Text size="sm" bold>
-          {r.demandId ? `${r.demandId}: ` : ""}
-          {r.qty} x {r.configId} to {r.regionId}, due {r.dueDate}
+          {orderText(run)}
         </Text>
-        {run.status === "running" && <Badge variant="secondary">Running</Badge>}
-        {run.status === "error" && <Badge variant="destructive">Error</Badge>}
-        {run.status === "complete" &&
-          (run.canMeetDueDate ? <Badge variant="primary">Due date met</Badge> : <Badge variant="destructive">Due date at risk</Badge>)}
+        <span className="text-xs text-kumo-subtle font-mono ml-auto">{run.runId}</span>
+        <StatusBadge run={run} />
       </div>
       <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {run.steps.map((s, i) => (
@@ -52,38 +48,65 @@ function RunCard({ run }: { run: ReadinessRunView }) {
   );
 }
 
-/** Live view of ReadinessWorkflow runs, driven by agent state sync. */
+function StatusBadge({ run }: { run: ReadinessRunView }) {
+  if (run.status === "running") return <Badge variant="secondary">Running</Badge>;
+  if (run.status === "error") return <Badge variant="destructive">Error</Badge>;
+  return run.canMeetDueDate ? <Badge variant="primary">Due date met</Badge> : <Badge variant="destructive">Due date at risk</Badge>;
+}
+
+const orderText = (run: ReadinessRunView) => {
+  const r = run.request;
+  return `${r.demandId ? `${r.demandId}: ` : ""}${r.qty} x ${r.configId} to ${r.regionId}, due ${r.dueDate}`;
+};
+
+/**
+ * Live view of ReadinessWorkflow runs, driven by agent state sync. Expanded
+ * while a run is in progress; a single line once it has finished.
+ */
 export function WorkflowPanel({ runs }: { runs: ReadinessRunView[] }) {
-  const [showOlder, setShowOlder] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   if (runs.length === 0) return null;
   const [latest, ...older] = runs;
+  const open = expanded || latest.status === "running";
   return (
-    <div className="relative z-10 px-5 py-3 bg-kumo-base border-b border-kumo-line shadow-sm">
+    <div className="relative z-10 px-5 py-2.5 bg-kumo-base border-b border-kumo-line shadow-sm">
       <div className="max-w-3xl mx-auto pl-3 border-l-2 border-kumo-accent space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <FlowArrowIcon size={14} className="text-kumo-accent" />
-            <Text size="xs" variant="secondary">
-              Readiness Workflow · {latest.runId}
-            </Text>
-          </div>
-          {older.length > 0 && (
-            <button
-              type="button"
-              className="text-xs text-kumo-subtle flex items-center gap-1"
-              onClick={() => setShowOlder(!showOlder)}
-            >
-              {older.length} earlier <CaretDownIcon size={10} className={showOlder ? "rotate-180" : ""} />
-            </button>
-          )}
-        </div>
-        <RunCard run={latest} />
-        {showOlder &&
-          older.map((run) => (
-            <div key={run.runId} className="pt-3 border-t border-kumo-line">
-              <RunCard run={run} />
-            </div>
-          ))}
+        <button
+          type="button"
+          className="w-full flex items-center gap-2 text-left"
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={open}
+        >
+          <FlowArrowIcon size={14} className="text-kumo-accent shrink-0" />
+          <Text size="xs" variant="secondary">
+            Readiness Workflow
+          </Text>
+          {!open && <span className="text-xs text-kumo-default truncate min-w-0">{orderText(latest)}</span>}
+          <span className="ml-auto flex items-center gap-2 shrink-0">
+            {!open && <StatusBadge run={latest} />}
+            <span className="text-xs text-kumo-subtle flex items-center gap-1">
+              {open ? "Hide" : "Details"}
+              <CaretDownIcon size={10} className={open ? "rotate-180" : ""} />
+            </span>
+          </span>
+        </button>
+        {open && (
+          <>
+            <RunCard run={latest} />
+            {older.length > 0 && (
+              <details className="text-xs">
+                <summary className="text-kumo-subtle cursor-pointer select-none">{older.length} earlier run(s)</summary>
+                <div className="mt-2 space-y-3">
+                  {older.map((run) => (
+                    <div key={run.runId} className="pt-3 border-t border-kumo-line">
+                      <RunCard run={run} />
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

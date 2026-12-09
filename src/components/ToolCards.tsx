@@ -62,9 +62,10 @@ function RawData({ input, output }: { input: unknown; output?: unknown }) {
 type OptionRow = { rank?: number; optionId: string; label: string; liveReady: string; onTime: boolean; slackDays: number; totalCostUsd: number };
 type ShortageRow = { sku: string; severity: string; lateQty: number; uncoveredQty: number; impactedDemand: string[]; valueAtRiskUsd: number };
 
-function OptionsTable({ options }: { options: OptionRow[] }) {
+function OptionsTable({ options, onBook }: { options: OptionRow[]; onBook?: (optionId: string) => void }) {
   return (
-    <table className="w-full mt-2 text-xs">
+    <div className="overflow-x-auto">
+    <table className="w-full min-w-[480px] mt-2 text-xs">
       <thead className="text-kumo-subtle text-left">
         <tr>
           <th className="font-medium py-1 pr-2">#</th>
@@ -72,6 +73,7 @@ function OptionsTable({ options }: { options: OptionRow[] }) {
           <th className="font-medium py-1 pr-2">Live-ready</th>
           <th className="font-medium py-1 pr-2">vs due</th>
           <th className="font-medium py-1 text-right">Cost</th>
+          {onBook && <th><span className="sr-only">Action</span></th>}
         </tr>
       </thead>
       <tbody>
@@ -85,16 +87,29 @@ function OptionsTable({ options }: { options: OptionRow[] }) {
             <td className="py-1 pr-2 whitespace-nowrap">{o.liveReady}</td>
             <td className={`py-1 pr-2 whitespace-nowrap ${o.onTime ? "text-kumo-success" : "text-kumo-danger"}`}>{slack(o.slackDays)}</td>
             <td className="py-1 text-right whitespace-nowrap">{money(o.totalCostUsd)}</td>
+            {onBook && (
+              <td className="py-1 pl-2 text-right">
+                <button
+                  type="button"
+                  className="text-[11px] px-2 py-0.5 rounded-md ring ring-kumo-line text-kumo-default hover:bg-kumo-control whitespace-nowrap"
+                  onClick={() => onBook(o.optionId)}
+                >
+                  Book this
+                </button>
+              </td>
+            )}
           </tr>
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
 function ShortageTable({ rows }: { rows: ShortageRow[] }) {
   return (
-    <table className="w-full mt-2 text-xs">
+    <div className="overflow-x-auto">
+    <table className="w-full min-w-[480px] mt-2 text-xs">
       <thead className="text-kumo-subtle text-left">
         <tr>
           <th className="font-medium py-1 pr-2">Part</th>
@@ -116,10 +131,35 @@ function ShortageTable({ rows }: { rows: ShortageRow[] }) {
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
-function ResultCard({ toolName, input, output }: { toolName: string; input: unknown; output: unknown }) {
+type OrderFields = { demandId?: string; configId?: string; qty?: number; regionId?: string; dueDate?: string };
+
+/** The order a result was about, as a phrase the model can act on. */
+function orderPhrase(input: unknown, output: Record<string, unknown>): string | null {
+  const i = (input ?? {}) as OrderFields;
+  const matched = typeof output.isExistingDemandLine === "string" && output.isExistingDemandLine.startsWith("DMD-") ? output.isExistingDemandLine : undefined;
+  const r = (output.request ?? {}) as OrderFields;
+  const demandId = i.demandId ?? r.demandId ?? matched;
+  if (demandId) return demandId;
+  const f = { ...i, ...r };
+  if (!f.configId || !f.qty || !f.regionId || !f.dueDate) return null;
+  return `${f.qty} x ${f.configId} to ${f.regionId} due ${f.dueDate}`;
+}
+
+function ResultCard({
+  toolName,
+  input,
+  output,
+  onAction
+}: {
+  toolName: string;
+  input: unknown;
+  output: unknown;
+  onAction?: (text: string) => void;
+}) {
   const o = (output ?? {}) as Record<string, unknown>;
   if (typeof o.error === "string") {
     return (
@@ -139,7 +179,16 @@ function ResultCard({ toolName, input, output }: { toolName: string; input: unkn
         badge={saved ? <Badge variant="primary">Saved {o.decisionId as string}</Badge> : <Badge variant="secondary">Done</Badge>}
       />
       {typeof o.summary === "string" && <p className="text-sm text-kumo-default leading-snug">{o.summary}</p>}
-      {Array.isArray(o.options) && <OptionsTable options={o.options as OptionRow[]} />}
+      {Array.isArray(o.options) && (
+        <OptionsTable
+          options={o.options as OptionRow[]}
+          onBook={
+            onAction && orderPhrase(input, o)
+              ? (optionId) => onAction(`Book ${orderPhrase(input, o)} with option ${optionId}.`)
+              : undefined
+          }
+        />
+      )}
       {Array.isArray(o.shortages) && <ShortageTable rows={o.shortages as ShortageRow[]} />}
       <RawData input={input} output={output} />
     </Card>
@@ -228,17 +277,20 @@ function DecisionApprovalCard({
 export function ToolPartView({
   part,
   addToolApprovalResponse,
-  previewDecision
+  previewDecision,
+  onAction
 }: {
   part: UIMessage["parts"][number];
   addToolApprovalResponse: ApprovalResponse;
   previewDecision: PreviewDecision;
+  /** Send a follow-up chat message; undefined while a reply is streaming. */
+  onAction?: (text: string) => void;
 }) {
   if (!isToolUIPart(part)) return null;
   const toolName = getToolName(part);
 
   if (part.state === "output-available") {
-    return <ResultCard toolName={toolName} input={part.input} output={part.output} />;
+    return <ResultCard toolName={toolName} input={part.input} output={part.output} onAction={onAction} />;
   }
 
   if ("approval" in part && part.state === "approval-requested") {
