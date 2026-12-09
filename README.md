@@ -27,14 +27,14 @@ Built with Llama 3.3 on Workers AI, the Cloudflare Agents SDK (a Durable Object 
 | **Book this** on an option | The agent proposes a decision, and an **approval card** shows what will be saved. That includes the integrator window it holds and any other lines it would push back. Nothing is written until you click **Approve**. |
 | "What if a 25% tariff hits Integrator A?" | `runTariffScenario` re-costs every rack config and region lane with the tariff applied, and flags lanes where the cheapest integrator switches. |
 | "What's short?" | `getShortageReport` lists parts short against demand, the value at risk, and the earliest fix (expedite an open PO or place a new one). |
-| **Board / Decisions / Review** | Full-screen pages: the demand board (every open line, its best option and what's holding it up), the decision log, and the weekly shortage review. |
+| **Board / Capacity / Decisions / Review** | Full-screen pages: the demand board (every open line, its best option and what's holding it up), a **capacity timeline** per integrator (booked windows, planned windows, and lines competing for the same weeks), the decision log, and the weekly shortage review. |
 | Every Monday 13:00 UTC | A **scheduled job** writes a shortage review with a 4-bullet executive summary and compares it with last week. **Run now** does the same on demand. |
 
 ### Approved decisions hold integrator capacity
 
 Approving a decision books the integrator for that build window. Later checks for other lines fit around the booking, so planning stays consistent with what has already been committed.
 
-The approval card warns you before you commit. In the seed data, booking DMD-005 at Integrator A shows:
+The approval card leads with a verdict computed from the plan (on time or late, rank, cost against the cheapest), shows the model's rationale as a note, and flags the note if it contradicts the numbers. It also warns you before you commit. In the seed data, booking DMD-005 at Integrator A shows:
 
 > Pushes back 1 other line · DMD-006: live-ready 2027-03-12 → 2027-03-24 (+12d)
 
@@ -150,7 +150,7 @@ This builds with Vite and runs `wrangler deploy`. It creates the Worker, the Dur
 2. Read the trade-off: Integrator A is 17 days early at the lowest cost, while the alternatives are late or cost more.
 3. Ask "Can we deliver DMD-005 on time?" The **Workflow** bar steps through its stages, and the result shows DIMM-64G gating the line.
 4. Click **Book this** on DMD-005 / Integrator A. The approval card warns that DMD-006 slips 12 days. Click **Approve**.
-5. Open **Board**: DMD-006 is now 5 days early. Open **Decisions** to see the saved entry.
+5. Open **Capacity**: DMD-005 is now a solid booked bar and DMD-006 has moved past it (now 5 days early). Open **Decisions** to see the saved entry.
 6. Ask "What if a 25% tariff applies to Integrator A?"
 7. Open **Review** → **Run now** for the executive summary.
 
