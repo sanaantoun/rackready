@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTools, resolveRequest } from "../src/tools";
+import { createTools, justRejectedDecision, resolveRequest } from "../src/tools";
 import { SEED } from "../src/data/seed";
 import { checkReadiness, PlanInputError, type ReadinessRequest } from "../src/domain";
 import type { DecisionDraft } from "../src/decisions";
@@ -90,5 +90,12 @@ describe("chat tools", () => {
     const out = await run(tools.proposeAllocationDecision, { demandId: "DMD-003", optionId: "L11:INT-XYZ", rationale: "x" });
     expect(out.error).toMatch(/Valid: .*DIRECT/);
     expect(recorded.length).toBe(before);
+  });
+
+  it("detects a just-rejected decision so the agent can hide the tool for one turn", () => {
+    const part = (approved: boolean) => ({ type: "tool-proposeAllocationDecision", state: "approval-responded", approval: { approved } });
+    expect(justRejectedDecision([{ role: "assistant", parts: [part(false)] }])).toBe(true);
+    expect(justRejectedDecision([{ role: "assistant", parts: [part(true)] }])).toBe(false);
+    expect(justRejectedDecision([{ role: "assistant", parts: [part(false)] }, { role: "user", parts: [{ type: "text" }] }])).toBe(false);
   });
 });

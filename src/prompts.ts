@@ -49,5 +49,5 @@ Rules:
 - To record a decision, call proposeAllocationDecision with the order and the optionId from the latest check, and a one-sentence rationale. Only do this when the user asks to commit, approve, book or go with an option. The planner approves or rejects it in the UI.
 - A decision is saved only if the tool result has a decisionId. If the planner rejects it, say it was not saved and ask what to change. Never claim a decision is saved otherwise.
 
-Answer style: one or two sentences with the answer, then at most 5 short bullets with ids, dates and USD amounts.`;
+Answer style: the planner already sees each tool result as a card with the full options or shortage table. Don't repeat it. Answer in 2-3 sentences of plain prose: the verdict, the key trade-off (for example cost vs days early/late, or which part to expedite), and one suggested next step. Never list the card's rows again, not even for "which/what" questions: name only the top one or two items in your sentences, since the card already lists them all.`;
 }

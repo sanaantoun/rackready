@@ -1,6 +1,7 @@
 /** Agent state, synced to every connected client (useAgent onStateUpdate). */
 import type { ReadinessRequest } from "./domain";
 import type { DecisionView } from "./decisions";
+import type { DemandBoardRow } from "./board";
 import { READINESS_STEPS, type ReadinessProgress } from "./workflows/readiness";
 
 export interface ReadinessRunView {
@@ -17,9 +18,11 @@ export interface ReadinessRunView {
 export interface AgentState {
   readinessRuns: ReadinessRunView[]; // newest first, capped
   decisions: DecisionView[]; // approved allocation decisions, newest first
+  planAsOf: string | null; // planning date of the loaded plan
+  demandBoard: DemandBoardRow[]; // one row per open demand line, by due date
 }
 
-export const INITIAL_STATE: AgentState = { readinessRuns: [], decisions: [] };
+export const INITIAL_STATE: AgentState = { readinessRuns: [], decisions: [], planAsOf: null, demandBoard: [] };
 const MAX_RUNS = 5;
 
 export function newRunView(runId: string, request: ReadinessRequest): ReadinessRunView {

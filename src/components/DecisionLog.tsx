@@ -22,7 +22,8 @@ export function DecisionLog({ decisions }: { decisions: DecisionView[] }) {
           </Text>
         )}
         {decisions.length > 0 && (
-          <table className="w-full text-xs">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] text-xs">
             <thead className="text-kumo-subtle text-left">
               <tr>
                 <th className="font-medium py-1 pr-2">Decision</th>
@@ -61,6 +62,7 @@ export function DecisionLog({ decisions }: { decisions: DecisionView[] }) {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

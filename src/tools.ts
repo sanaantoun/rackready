@@ -128,6 +128,23 @@ export function allocationSummary(
     : `Due date NOT MET for ${what}: ${mat}. Least late: ${best.label}, live-ready ${best.liveReady} (${-best.slackDays} days late), ${money(best.cost.total)}.`;
 }
 
+type MessageLike = { role: string; parts: Array<{ type: string; state?: string; approval?: { approved?: boolean } }> };
+
+/**
+ * True when the planner just rejected a proposed decision. Llama tends to
+ * re-propose straight away; the agent hides the tool for that turn so the
+ * model has to answer instead.
+ */
+export function justRejectedDecision(messages: MessageLike[]): boolean {
+  const last = messages.at(-1);
+  if (!last || last.role !== "assistant") return false;
+  return last.parts.some(
+    (p) =>
+      p.type === "tool-proposeAllocationDecision" &&
+      (p.state === "output-denied" || p.approval?.approved === false)
+  );
+}
+
 export function createTools(ctx: ToolContext) {
   return {
     getPlanOverview: tool({

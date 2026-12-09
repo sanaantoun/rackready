@@ -19,7 +19,8 @@ import {
   type ReadinessRequest,
   type ReadinessResult
 } from "./domain";
-import { createTools, resolveRequest } from "./tools";
+import { createTools, justRejectedDecision, resolveRequest } from "./tools";
+import { demandBoard } from "./board";
 import { draftDecision, type DecisionDraft, type DecisionInput } from "./decisions";
 import { systemPrompt } from "./prompts";
 import {
@@ -58,8 +59,23 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
     const repo = this.repo;
     repo.ensureSchema();
     if (repo.seedVersion() !== seedVersionOf(SEED)) repo.seed(SEED);
-    // Older persisted state may predate the decision log; always resync from SQL.
-    this.setState({ ...INITIAL_STATE, ...this.state, decisions: repo.listDecisions() });
+    this.refreshPlanState();
+  }
+
+  /** Recompute the plan-derived parts of synced state from SQL. */
+  refreshPlanState(extra: Partial<AgentState> = {}) {
+    const repo = this.repo;
+    const data = repo.loadPlanData();
+    const decisions = repo.listDecisions();
+    // Spread INITIAL_STATE first: older persisted state may predate newer fields.
+    this.setState({
+      ...INITIAL_STATE,
+      ...this.state,
+      ...extra,
+      decisions,
+      planAsOf: data.asOf,
+      demandBoard: demandBoard(data, decisions)
+    });
   }
 
   /** Snapshot of plan data for the UI and debugging. */
@@ -81,7 +97,7 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
   @callable()
   resetPlanData() {
     this.repo.seed(SEED, { clearHistory: true });
-    this.setState({ ...this.state, decisions: [], readinessRuns: [] });
+    this.refreshPlanState({ readinessRuns: [] });
     return this.repo.counts();
   }
 
@@ -102,7 +118,7 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
   /** Called only from the approved tool execution. */
   recordDecision(draft: DecisionDraft) {
     const saved = this.repo.insertDecision(draft);
-    this.setState({ ...this.state, decisions: this.repo.listDecisions() });
+    this.refreshPlanState();
     return saved;
   }
 
@@ -186,23 +202,33 @@ export class RackReadyAgent extends AIChatAgent<Env, AgentState> {
       binding: withDedupedStreams(this.env.AI)
     });
 
+    const tools = createTools({
+      loadPlan: () => repo.loadPlanData(),
+      saveScenario: (kind, input, result) => repo.saveScenario(kind, input, result),
+      runReadiness: async (request) =>
+        this.waitForReadiness(await this.startReadinessCheck(request)),
+      recordDecision: (draft) => this.recordDecision(draft)
+    });
+    // Right after the planner rejects a proposed decision, Llama tends to
+    // re-propose or start other tool calls. Give it no tools for that turn and
+    // an explicit instruction, so it confirms nothing was saved and asks.
+    const rejected = justRejectedDecision(this.messages);
+    const system =
+      systemPrompt(repo.loadPlanData()) +
+      (rejected
+        ? "\n\nThe planner just REJECTED the proposed allocation decision; nothing was saved. Reply in one or two sentences: confirm it was not saved and ask what they would like to change (a different option, or more analysis). Do not call any tools."
+        : "");
+
     const result = streamText({
       model: workersai(MODEL_ID, { sessionAffinity: this.sessionAffinity }),
-      system: systemPrompt(repo.loadPlanData()),
+      system,
       temperature: 0.2,
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),
         toolCalls: "before-last-2-messages"
       }),
-      tools: createTools({
-        loadPlan: () => repo.loadPlanData(),
-        saveScenario: (kind, input, result) =>
-          repo.saveScenario(kind, input, result),
-        runReadiness: async (request) =>
-          this.waitForReadiness(await this.startReadinessCheck(request)),
-        recordDecision: (draft) => this.recordDecision(draft)
-      }),
-      stopWhen: stepCountIs(5),
+      tools: rejected ? {} : tools,
+      stopWhen: stepCountIs(rejected ? 1 : 5),
       abortSignal: options?.abortSignal
     });
 
