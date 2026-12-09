@@ -1,4 +1,4 @@
-# RackReady
+# RackReady (application purpose)
 
 RackReady is an AI planning agent on Cloudflare for moving server and network hardware from **L10** (server build) into **L11** (full rack integration). It answers the questions a rack integration program manager handles every week:
 
