@@ -260,6 +260,28 @@ function DecisionApprovalCard({
               <WarningCircleIcon size={14} /> Not the top-ranked option (that is {draft.recommendedOptionId}).
             </div>
           )}
+          {draft.bookings?.length > 0 && (
+            <div className="text-xs text-kumo-subtle">
+              Holds{" "}
+              {draft.bookings
+                .map((b) => `${b.integratorId} for ${b.racks} rack${b.racks === 1 ? "" : "s"}, ${b.start} to ${b.end}`)
+                .join("; ")}
+              .
+            </div>
+          )}
+          {draft.knockOn?.length > 0 && (
+            <div className="rounded-lg bg-kumo-warning/10 ring ring-kumo-warning/30 px-3 py-2 text-xs space-y-1">
+              <div className="flex items-center gap-1.5 font-medium text-kumo-warning">
+                <WarningCircleIcon size={14} /> Pushes back {draft.knockOn.length} other line{draft.knockOn.length === 1 ? "" : "s"}
+              </div>
+              {draft.knockOn.map((k) => (
+                <div key={k.demandId} className="text-kumo-default">
+                  <span className="font-mono">{k.demandId}</span>: live-ready {k.liveReadyBefore} → {k.liveReadyAfter} (+{k.daysLater}d)
+                  {k.becomesLate && <span className="text-kumo-danger font-medium"> · becomes late</span>}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
       <div className="flex gap-2 mt-3">

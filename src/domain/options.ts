@@ -1,6 +1,6 @@
 import { addDays, diffDays, maxDate } from "./dates";
 import { getRegion, rackHardwareValue } from "./bom";
-import type { ISODate, PlanData } from "./types";
+import type { Booking, ISODate, PlanData, Reservation } from "./types";
 
 export interface OptionCost {
   integration: number; // L11 integrator fee or on-site labour
@@ -28,6 +28,8 @@ export interface FulfilmentOption {
   onTime: boolean;
   cost: OptionCost;
   notes: string[];
+  /** Integrator windows this option occupies (L11 and split options). */
+  bookings?: Booking[];
   rank?: number;
 }
 
@@ -37,11 +39,45 @@ export interface OptionRequest {
   regionId: string;
   dueDate: ISODate;
   materialReady: ISODate;
+  /** Demand line being planned; its own approved decision doesn't count against it. */
+  demandId?: string;
   /** Tariff % applied to hardware value on cross-region shipments, keyed by integrator id. */
   tariffPct?: Record<string, number>;
 }
 
 const weeksFor = (qty: number, perWeek: number) => Math.ceil(qty / perWeek);
+
+/** Approved bookings at an integrator, earliest first, excluding the demand line being planned. */
+export function reservationsAt(d: PlanData, integratorId: string, excludeDemandId?: string): Reservation[] {
+  return (d.reservations ?? [])
+    .filter((r) => r.integratorId === integratorId && (!excludeDemandId || r.demandId !== excludeDemandId))
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+
+/** Racks approved decisions have booked at an integrator. */
+export function reservedRacks(d: PlanData, integratorId: string): number {
+  return reservationsAt(d, integratorId).reduce((n, r) => n + r.racks, 0);
+}
+
+/**
+ * The integrator works one order at a time at full weekly capacity. Start at
+ * the earliest date, then slide past any approved booking the window would overlap.
+ */
+function fitAroundBookings(earliest: ISODate, days: number, booked: Reservation[]) {
+  let start = earliest;
+  const blockedBy: Reservation[] = [];
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const r of booked) {
+      if (start < r.end && addDays(start, days) > r.start) {
+        start = r.end;
+        if (!blockedBy.includes(r)) blockedBy.push(r);
+        moved = true;
+      }
+    }
+  }
+  return { start, blockedBy };
+}
 
 /** Tariff applies to hardware shipped from an integrator into a region other than its home region. */
 export function tariffApplies(homeRegion: string, regionId: string): boolean {
@@ -58,8 +94,14 @@ export function buildOptions(d: PlanData, req: OptionRequest): FulfilmentOption[
     const lane = integ.shipping[req.regionId];
     if (!lane) continue;
     const capacityFree = addDays(d.asOf, weeksFor(integ.backlogRacks, integ.capacityRacksPerWeek) * 7);
-    const integrationStart = maxDate(addDays(l10Complete, integ.l10ToIntegratorDays), capacityFree);
-    const shipDate = addDays(integrationStart, weeksFor(req.qty, integ.capacityRacksPerWeek) * 7);
+    const earliest = maxDate(addDays(l10Complete, integ.l10ToIntegratorDays), capacityFree);
+    const buildDays = weeksFor(req.qty, integ.capacityRacksPerWeek) * 7;
+    const { start: integrationStart, blockedBy } = fitAroundBookings(
+      earliest,
+      buildDays,
+      reservationsAt(d, integ.id, req.demandId)
+    );
+    const shipDate = addDays(integrationStart, buildDays);
     const liveReady = addDays(shipDate, lane.transitDays);
     const pct = req.tariffPct?.[integ.id] ?? 0;
     const tariff = tariffApplies(integ.homeRegion, req.regionId)
@@ -71,8 +113,12 @@ export function buildOptions(d: PlanData, req: OptionRequest): FulfilmentOption[
     const slackDays = diffDays(liveReady, req.dueDate);
 
     const notes = ["Rack integrated, burned in and tested before shipping"];
-    if (integrationStart === capacityFree && capacityFree > addDays(l10Complete, integ.l10ToIntegratorDays)) {
+    if (earliest === capacityFree && capacityFree > addDays(l10Complete, integ.l10ToIntegratorDays)) {
       notes.push(`Waits for integrator capacity (backlog ${integ.backlogRacks} racks)`);
+    }
+    if (blockedBy.length > 0) {
+      const who = blockedBy.map((r) => `${r.decisionId}${r.demandId ? ` (${r.demandId})` : ""}`).join(", ");
+      notes.push(`Integrator already booked by approved decision ${who}; starts ${integrationStart} instead of ${earliest}`);
     }
     if (tariff > 0) notes.push(`Includes ${pct}% tariff on cross-region shipment`);
 
@@ -90,7 +136,8 @@ export function buildOptions(d: PlanData, req: OptionRequest): FulfilmentOption[
       slackDays,
       onTime: slackDays >= 0,
       cost: { integration, freight, tariff, total, perRack: Math.round(total / req.qty) },
-      notes
+      notes,
+      bookings: [{ integratorId: integ.id, racks: req.qty, start: integrationStart, end: shipDate }]
     });
   }
 

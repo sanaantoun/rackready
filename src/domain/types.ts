@@ -100,4 +100,20 @@ export interface PlanData {
   integrators: Integrator[];
   regions: Region[];
   demand: DemandLine[];
+  /** Integrator capacity held by approved decisions (latest per demand line). */
+  reservations?: Reservation[];
+}
+
+/** Integration window an option would occupy at an integrator: [start, end). */
+export interface Booking {
+  integratorId: string;
+  racks: number;
+  start: ISODate;
+  end: ISODate;
+}
+
+/** A booking held by an approved decision. Other orders at that integrator must fit around it. */
+export interface Reservation extends Booking {
+  decisionId: string;
+  demandId: string | null;
 }

@@ -3,7 +3,7 @@
  * on the agent's embedded SQLite (this.sql).
  */
 import type { PlanData } from "../domain/types";
-import type { DecisionDraft, DecisionView } from "../decisions";
+import { reservationsFromDecisions, type DecisionDraft, type DecisionView } from "../decisions";
 import type { ReviewView } from "../review";
 
 function toDecisionView(id: string, createdAt: string, p: DecisionDraft & { supersedes: string | null }): DecisionView {
@@ -23,7 +23,8 @@ function toDecisionView(id: string, createdAt: string, p: DecisionDraft & { supe
     onTime: p.onTime,
     slackDays: p.slackDays,
     rationale: p.rationale,
-    supersedes: p.supersedes
+    supersedes: p.supersedes,
+    bookings: p.bookings ?? []
   };
 }
 
@@ -181,7 +182,9 @@ export class PlanRepo {
         configId: r.config_id,
         qty: r.qty,
         dueDate: r.due_date
-      }))
+      })),
+      // Approved decisions hold integrator capacity, so later checks see it as taken.
+      reservations: reservationsFromDecisions(this.listDecisions(500))
     };
   }
 
