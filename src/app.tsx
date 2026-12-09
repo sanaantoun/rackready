@@ -7,6 +7,8 @@ import type { AgentState } from "./state";
 import { WorkflowPanel } from "./components/WorkflowPanel";
 import { DecisionLog } from "./components/DecisionLog";
 import { DemandBoard } from "./components/DemandBoard";
+import { ReviewsPanel } from "./components/ReviewsPanel";
+import { Workspace, type WorkspaceTab } from "./components/Workspace";
 import { ToolPartView, type PreviewDecision } from "./components/ToolCards";
 import {
   Badge,
@@ -31,7 +33,8 @@ import {
   BugIcon,
   ScalesIcon,
   ListChecksIcon,
-  ArrowCounterClockwiseIcon
+  ArrowCounterClockwiseIcon,
+  CalendarCheckIcon
 } from "@phosphor-icons/react";
 
 // ── Small components ──────────────────────────────────────────────────
@@ -67,8 +70,8 @@ function Chat() {
   const [connected, setConnected] = useState(false);
   const [input, setInput] = useState("");
   const [showDebug, setShowDebug] = useState(false);
-  const [panel, setPanel] = useState<"board" | "decisions" | null>(null);
-  const togglePanel = (p: "board" | "decisions") => setPanel((cur) => (cur === p ? null : p));
+  const [page, setPage] = useState<WorkspaceTab | null>(null);
+  const closePage = useCallback(() => setPage(null), []);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const toasts = useKumoToastManager();
@@ -149,6 +152,22 @@ function Chat() {
   const board = agentState?.demandBoard ?? [];
   const planAsOf = agentState?.planAsOf ?? null;
   const ask = isStreaming || !connected ? undefined : sendText;
+  // From a full-screen page: go back to the chat so the answer is visible.
+  const askFromPage = ask
+    ? (text: string) => {
+        setPage(null);
+        ask(text);
+      }
+    : undefined;
+
+  const reviews = agentState?.reviews ?? [];
+  const runReviewNow = useCallback(async () => {
+    try {
+      await agent.call("runShortageReviewNow", []);
+    } catch (e) {
+      toasts.add({ title: "Review failed", description: e instanceof Error ? e.message : String(e) });
+    }
+  }, [agent, toasts]);
 
   const resetDemo = useCallback(async () => {
     if (!window.confirm("Reset the demo? This restores the synthetic plan and clears decisions, Workflow runs and the chat.")) return;
@@ -159,10 +178,10 @@ function Chat() {
 
   return (
     <div
-      className="flex flex-col h-screen bg-kumo-elevated relative"
+      className="flex flex-col h-dvh overflow-hidden bg-kumo-elevated relative"
     >
       {/* Header */}
-      <header className="px-5 py-4 bg-kumo-base border-b border-kumo-line">
+      <header className="shrink-0 px-5 py-4 bg-kumo-base border-b border-kumo-line">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="leading-tight">
@@ -198,20 +217,32 @@ function Chat() {
               />
             </div>
             <Button
-              variant={panel === "board" ? "primary" : "secondary"}
+              variant="secondary"
               icon={<ListChecksIcon size={16} />}
-              onClick={() => togglePanel("board")}
-              aria-pressed={panel === "board"}
+              onClick={() => setPage("board")}
+              aria-label="Open demand board"
+              title="Demand board"
             >
-              Board
+              <span className="hidden lg:inline">Board</span>
             </Button>
             <Button
-              variant={panel === "decisions" ? "primary" : "secondary"}
+              variant="secondary"
               icon={<ScalesIcon size={16} />}
-              onClick={() => togglePanel("decisions")}
-              aria-pressed={panel === "decisions"}
+              onClick={() => setPage("decisions")}
+              aria-label="Open decision log"
+              title="Decision log"
             >
-              Decisions{decisions.length ? ` (${decisions.length})` : ""}
+              <span className="hidden lg:inline">Decisions</span>
+              {decisions.length > 0 && <span className="text-xs">{decisions.length}</span>}
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<CalendarCheckIcon size={16} />}
+              onClick={() => setPage("reviews")}
+              aria-label="Open weekly review"
+              title="Weekly shortage review"
+            >
+              <span className="hidden lg:inline">Review</span>
             </Button>
             <ThemeToggle />
             <Button
@@ -234,18 +265,33 @@ function Chat() {
         </div>
       </header>
 
-      {panel === "decisions" && <DecisionLog decisions={decisions} />}
-      {panel === "board" && messages.length > 0 && (
-        <div className="relative z-10 px-5 py-3 bg-kumo-base border-b border-kumo-line shadow-sm max-h-[45vh] overflow-y-auto">
-          <div className="max-w-3xl mx-auto pl-3 border-l-2 border-kumo-accent">
-            <DemandBoard rows={board} planAsOf={planAsOf} onAsk={ask} />
-          </div>
-        </div>
+      {page && (
+        <Workspace
+          tab={page}
+          onTab={setPage}
+          onClose={closePage}
+          counts={{ decisions: decisions.length }}
+        >
+          {page === "board" && (
+            <div className="rounded-xl ring ring-kumo-line bg-kumo-base p-4">
+              <DemandBoard rows={board} planAsOf={planAsOf} onAsk={askFromPage} />
+            </div>
+          )}
+          {page === "decisions" && <DecisionLog decisions={decisions} onOpenBoard={() => setPage("board")} />}
+          {page === "reviews" && (
+            <ReviewsPanel
+              reviews={reviews}
+              nextReviewAt={agentState?.nextReviewAt ?? null}
+              running={agentState?.reviewRunning ?? false}
+              onRunNow={connected ? runReviewNow : undefined}
+            />
+          )}
+        </Workspace>
       )}
       <WorkflowPanel runs={agentState?.readinessRuns ?? []} />
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="relative flex-1 min-h-0 overflow-y-auto">
         <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
           {messages.length === 0 && (
             <div className="space-y-5">
@@ -373,7 +419,7 @@ function Chat() {
       </div>
 
       {/* Input */}
-      <div className="border-t border-kumo-line bg-kumo-base">
+      <div className="shrink-0 border-t border-kumo-line bg-kumo-base">
         <form
           onSubmit={(e) => {
             e.preventDefault();
