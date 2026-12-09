@@ -1,28 +1,30 @@
-import { Badge, Text } from "@cloudflare/kumo";
+import { Badge, Button, Text } from "@cloudflare/kumo";
 import { ScalesIcon } from "@phosphor-icons/react";
 import type { DecisionView } from "../decisions";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 /** Approved allocation decisions, newest first, from synced agent state. */
-export function DecisionLog({ decisions }: { decisions: DecisionView[] }) {
+export function DecisionLog({ decisions, onOpenBoard }: { decisions: DecisionView[]; onOpenBoard?: () => void }) {
   const superseded = new Set(decisions.map((d) => d.supersedes).filter(Boolean));
   return (
-    <div className="relative z-10 px-5 py-3 bg-kumo-base border-b border-kumo-line shadow-sm max-h-[40vh] overflow-y-auto">
-      <div className="max-w-3xl mx-auto pl-3 border-l-2 border-kumo-success space-y-2">
-        <div className="flex items-center gap-1.5">
-          <ScalesIcon size={14} className="text-kumo-success" />
-          <Text size="xs" variant="secondary">
-            Decision log · approved allocations only
-          </Text>
-        </div>
+    <div>
+      <div className="space-y-2">
         {decisions.length === 0 && (
-          <Text size="xs" variant="secondary">
-            No decisions yet. Ask the agent to commit an option, then approve it.
-          </Text>
+          <div className="rounded-xl ring ring-kumo-line bg-kumo-base p-6 text-center space-y-3">
+            <ScalesIcon size={28} className="mx-auto text-kumo-inactive" />
+            <Text size="sm" variant="secondary">
+              No decisions yet. Compare options for a demand line, click Book this, then approve it.
+            </Text>
+            {onOpenBoard && (
+              <Button size="sm" variant="secondary" onClick={onOpenBoard}>
+                Go to the demand board
+              </Button>
+            )}
+          </div>
         )}
         {decisions.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto rounded-xl ring ring-kumo-line bg-kumo-base px-4 py-2">
           <table className="w-full min-w-[560px] text-xs">
             <thead className="text-kumo-subtle text-left">
               <tr>

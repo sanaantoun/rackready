@@ -8,6 +8,7 @@ import { WorkflowPanel } from "./components/WorkflowPanel";
 import { DecisionLog } from "./components/DecisionLog";
 import { DemandBoard } from "./components/DemandBoard";
 import { ReviewsPanel } from "./components/ReviewsPanel";
+import { Workspace, type WorkspaceTab } from "./components/Workspace";
 import { ToolPartView, type PreviewDecision } from "./components/ToolCards";
 import {
   Badge,
@@ -69,8 +70,8 @@ function Chat() {
   const [connected, setConnected] = useState(false);
   const [input, setInput] = useState("");
   const [showDebug, setShowDebug] = useState(false);
-  const [panel, setPanel] = useState<"board" | "decisions" | "reviews" | null>(null);
-  const togglePanel = (p: "board" | "decisions" | "reviews") => setPanel((cur) => (cur === p ? null : p));
+  const [page, setPage] = useState<WorkspaceTab | null>(null);
+  const closePage = useCallback(() => setPage(null), []);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const toasts = useKumoToastManager();
@@ -151,6 +152,13 @@ function Chat() {
   const board = agentState?.demandBoard ?? [];
   const planAsOf = agentState?.planAsOf ?? null;
   const ask = isStreaming || !connected ? undefined : sendText;
+  // From a full-screen page: go back to the chat so the answer is visible.
+  const askFromPage = ask
+    ? (text: string) => {
+        setPage(null);
+        ask(text);
+      }
+    : undefined;
 
   const reviews = agentState?.reviews ?? [];
   const runReviewNow = useCallback(async () => {
@@ -209,32 +217,29 @@ function Chat() {
               />
             </div>
             <Button
-              variant={panel === "board" ? "primary" : "secondary"}
+              variant="secondary"
               icon={<ListChecksIcon size={16} />}
-              onClick={() => togglePanel("board")}
-              aria-pressed={panel === "board"}
-              aria-label="Demand board"
+              onClick={() => setPage("board")}
+              aria-label="Open demand board"
               title="Demand board"
             >
               <span className="hidden lg:inline">Board</span>
             </Button>
             <Button
-              variant={panel === "decisions" ? "primary" : "secondary"}
+              variant="secondary"
               icon={<ScalesIcon size={16} />}
-              onClick={() => togglePanel("decisions")}
-              aria-pressed={panel === "decisions"}
-              aria-label="Decision log"
+              onClick={() => setPage("decisions")}
+              aria-label="Open decision log"
               title="Decision log"
             >
               <span className="hidden lg:inline">Decisions</span>
               {decisions.length > 0 && <span className="text-xs">{decisions.length}</span>}
             </Button>
             <Button
-              variant={panel === "reviews" ? "primary" : "secondary"}
+              variant="secondary"
               icon={<CalendarCheckIcon size={16} />}
-              onClick={() => togglePanel("reviews")}
-              aria-pressed={panel === "reviews"}
-              aria-label="Weekly shortage review"
+              onClick={() => setPage("reviews")}
+              aria-label="Open weekly review"
               title="Weekly shortage review"
             >
               <span className="hidden lg:inline">Review</span>
@@ -260,21 +265,28 @@ function Chat() {
         </div>
       </header>
 
-      {panel === "decisions" && <DecisionLog decisions={decisions} />}
-      {panel === "reviews" && (
-        <ReviewsPanel
-          reviews={reviews}
-          nextReviewAt={agentState?.nextReviewAt ?? null}
-          running={agentState?.reviewRunning ?? false}
-          onRunNow={connected ? runReviewNow : undefined}
-        />
-      )}
-      {panel === "board" && messages.length > 0 && (
-        <div className="relative z-10 px-5 py-3 bg-kumo-base border-b border-kumo-line shadow-sm max-h-[45vh] overflow-y-auto">
-          <div className="max-w-3xl mx-auto pl-3 border-l-2 border-kumo-accent">
-            <DemandBoard rows={board} planAsOf={planAsOf} onAsk={ask} />
-          </div>
-        </div>
+      {page && (
+        <Workspace
+          tab={page}
+          onTab={setPage}
+          onClose={closePage}
+          counts={{ decisions: decisions.length }}
+        >
+          {page === "board" && (
+            <div className="rounded-xl ring ring-kumo-line bg-kumo-base p-4">
+              <DemandBoard rows={board} planAsOf={planAsOf} onAsk={askFromPage} />
+            </div>
+          )}
+          {page === "decisions" && <DecisionLog decisions={decisions} onOpenBoard={() => setPage("board")} />}
+          {page === "reviews" && (
+            <ReviewsPanel
+              reviews={reviews}
+              nextReviewAt={agentState?.nextReviewAt ?? null}
+              running={agentState?.reviewRunning ?? false}
+              onRunNow={connected ? runReviewNow : undefined}
+            />
+          )}
+        </Workspace>
       )}
       <WorkflowPanel runs={agentState?.readinessRuns ?? []} />
 

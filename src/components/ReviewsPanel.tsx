@@ -70,12 +70,12 @@ export function ReviewsPanel({
 }) {
   const [latest, ...older] = reviews;
   return (
-    <div className="relative z-10 px-5 py-3 bg-kumo-base border-b border-kumo-line shadow-sm max-h-[55vh] overflow-y-auto">
-      <div className="max-w-3xl mx-auto pl-3 border-l-2 border-kumo-warning space-y-3">
+    <div>
+      <div className="space-y-4">
         <div className="flex items-center gap-2 flex-wrap">
           <CalendarCheckIcon size={14} className="text-kumo-warning" />
           <Text size="xs" variant="secondary">
-            Weekly shortage review{nextReviewAt ? ` · next scheduled ${when(nextReviewAt)}` : ""}
+            {nextReviewAt ? `Next scheduled review: ${when(nextReviewAt)}` : "Not scheduled"}
           </Text>
           <span className="ml-auto">
             <Button
@@ -94,7 +94,11 @@ export function ReviewsPanel({
             No reviews yet. The agent runs one every Monday, or click Run now.
           </Text>
         )}
-        {latest && <ReviewBody review={latest} />}
+        {latest && (
+          <div className="rounded-xl ring ring-kumo-line bg-kumo-base p-4">
+            <ReviewBody review={latest} />
+          </div>
+        )}
         {older.length > 0 && (
           <details className="text-xs">
             <summary className="text-kumo-subtle cursor-pointer select-none">{older.length} earlier review(s)</summary>
