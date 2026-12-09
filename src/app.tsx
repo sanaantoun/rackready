@@ -3,6 +3,8 @@ import { useAgent } from "agents/react";
 import { useAgentChat } from "@cloudflare/ai-chat/react";
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
 import type { RackReadyAgent } from "./server";
+import type { AgentState } from "./state";
+import { WorkflowPanel } from "./components/WorkflowPanel";
 import {
   Badge,
   Button,
@@ -264,9 +266,11 @@ function Chat() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toasts = useKumoToastManager();
+  const [agentState, setAgentState] = useState<AgentState | null>(null);
 
-  const agent = useAgent<RackReadyAgent>({
+  const agent = useAgent<RackReadyAgent, AgentState>({
     agent: "RackReadyAgent",
+    onStateUpdate: useCallback((s: AgentState) => setAgentState(s), []),
     onOpen: useCallback(() => setConnected(true), []),
     onClose: useCallback(() => setConnected(false), []),
     onError: useCallback(
@@ -456,6 +460,8 @@ function Chat() {
           </div>
         </div>
       </header>
+
+      <WorkflowPanel runs={agentState?.readinessRuns ?? []} />
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto">

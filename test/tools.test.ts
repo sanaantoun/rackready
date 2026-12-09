@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { createTools, resolveRequest } from "../src/tools";
 import { SEED } from "../src/data/seed";
-import { PlanInputError } from "../src/domain";
+import { checkReadiness, PlanInputError, type ReadinessRequest } from "../src/domain";
 
 const ctx = {
   loadPlan: () => structuredClone(SEED),
-  saveScenario: () => "SCN-test"
+  saveScenario: () => "SCN-test",
+  // Stand-in for the Workflow: same domain steps, run inline.
+  runReadiness: async (request: ReadinessRequest) => ({
+    status: "complete" as const,
+    runId: "RDY-test",
+    result: checkReadiness(SEED, request)
+  })
 };
 // Tools are executed directly here; the AI SDK passes (args, options).
 const run = (t: { execute?: unknown }, args: unknown) =>
@@ -35,6 +41,13 @@ describe("chat tools", () => {
     const out = await run(tools.simulateAllocation, { demandId: "DMD-003" });
     expect(out.summary).toMatch(/^Due date MET for 4 x RK-CMP-48 to EU-CENTRAL/);
     expect((out.options as unknown[]).length).toBe(4);
+  });
+
+  it("checkMaterialReadiness reports gating parts and ranked options", async () => {
+    const out = await run(tools.checkMaterialReadiness, { demandId: "DMD-004" });
+    expect(out.runId).toBe("RDY-test");
+    expect(out.summary).toMatch(/^Due date NOT MET .*GPU-INF-48G/);
+    expect((out.partsAtRisk as { sku: string }[]).map((p) => p.sku)).toContain("GPU-INF-48G");
   });
 
   it("returns bad input as an error object, not a thrown error", async () => {

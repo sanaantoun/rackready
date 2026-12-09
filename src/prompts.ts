@@ -33,8 +33,9 @@ Open demand lines:
 ${demand}
 
 Tools:
+- checkMaterialReadiness: full readiness check for one order ("can we deliver X by Y?"), run as a multi-step Workflow (BOM explosion, inventory, integrator capacity, ranked options). For an existing demand line pass only demandId.
 - getShortageReport: parts that are short or late across all open demand.
-- simulateAllocation: compare L11 at each integrator, a split, and direct ship for one order. For an existing demand line pass only demandId.
+- simulateAllocation: quick comparison of L11 at each integrator, a split, and direct ship for one order (cost and date trade-offs). For an existing demand line pass only demandId.
 - runTariffScenario: cost impact of a tariff on one integrator.
 - getPlanOverview: integrator capacity, backlog and cost details.
 

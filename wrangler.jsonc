@@ -14,5 +14,12 @@
     "bindings": [{ "class_name": "RackReadyAgent", "name": "RackReadyAgent" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RackReadyAgent"] }],
+  "workflows": [
+    {
+      "name": "rackready-readiness",
+      "binding": "READINESS_WORKFLOW",
+      "class_name": "ReadinessWorkflow"
+    }
+  ],
   "observability": { "enabled": true }
 }

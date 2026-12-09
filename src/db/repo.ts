@@ -168,6 +168,24 @@ export class PlanRepo {
     return id;
   }
 
+  // ── Readiness runs (Workflow) ──────────────────────────────────────
+
+  insertReadinessRun(runId: string, input: unknown): void {
+    this.sql`INSERT INTO readiness_runs (id, created_at, status, input_json, result_json)
+      VALUES (${runId}, ${new Date().toISOString()}, 'running', ${JSON.stringify(input)}, NULL)`;
+  }
+
+  finishReadinessRun(runId: string, status: "complete" | "error", result: unknown): void {
+    this.sql`UPDATE readiness_runs SET status = ${status}, result_json = ${JSON.stringify(result)} WHERE id = ${runId}`;
+  }
+
+  getReadinessRun(runId: string): { status: string; result: unknown } | null {
+    const row = this.sql<{ status: string; result_json: string | null }>`
+      SELECT status, result_json FROM readiness_runs WHERE id = ${runId}`[0];
+    if (!row) return null;
+    return { status: row.status, result: row.result_json ? JSON.parse(row.result_json) : null };
+  }
+
   counts(): Record<string, number> {
     const out: Record<string, number> = {};
     for (const t of ["parts", "inbound_supply", "assemblies", "rack_configs", "integrators", "regions", "demand", "decision_log", "scenarios", "readiness_runs", "shortage_reviews"]) {
