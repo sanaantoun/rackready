@@ -178,10 +178,10 @@ function Chat() {
 
   return (
     <div
-      className="flex flex-col h-screen bg-kumo-elevated relative"
+      className="flex flex-col h-dvh overflow-hidden bg-kumo-elevated relative"
     >
       {/* Header */}
-      <header className="px-5 py-4 bg-kumo-base border-b border-kumo-line">
+      <header className="shrink-0 px-5 py-4 bg-kumo-base border-b border-kumo-line">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="leading-tight">
@@ -291,7 +291,7 @@ function Chat() {
       <WorkflowPanel runs={agentState?.readinessRuns ?? []} />
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="relative flex-1 min-h-0 overflow-y-auto">
         <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
           {messages.length === 0 && (
             <div className="space-y-5">
@@ -419,7 +419,7 @@ function Chat() {
       </div>
 
       {/* Input */}
-      <div className="border-t border-kumo-line bg-kumo-base">
+      <div className="shrink-0 border-t border-kumo-line bg-kumo-base">
         <form
           onSubmit={(e) => {
             e.preventDefault();

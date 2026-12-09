@@ -69,7 +69,7 @@ export function WorkflowPanel({ runs }: { runs: ReadinessRunView[] }) {
   const [latest, ...older] = runs;
   const open = expanded || latest.status === "running";
   return (
-    <div className="relative z-10 px-5 py-2.5 bg-kumo-base border-b border-kumo-line shadow-sm">
+    <div className="shrink-0 relative z-10 px-5 py-2.5 bg-kumo-base border-b border-kumo-line shadow-sm">
       <div className="max-w-3xl mx-auto pl-3 border-l-2 border-kumo-accent space-y-3">
         <button
           type="button"
