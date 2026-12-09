@@ -1,5 +1,5 @@
 import { createWorkersAI } from "workers-ai-provider";
-import { routeAgentRequest } from "agents";
+import { callable, routeAgentRequest } from "agents";
 import { AIChatAgent, type OnChatMessageOptions } from "@cloudflare/ai-chat";
 import {
   convertToModelMessages,
@@ -8,6 +8,9 @@ import {
   streamText
 } from "ai";
 import { withDedupedStreams } from "./lib/workers-ai";
+import { PlanRepo, seedVersionOf, type Sql } from "./db/repo";
+import { SEED } from "./data/seed";
+import { shortageReport } from "./domain";
 
 /** Workers AI model used for chat and tool calling. */
 export const MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -19,6 +22,38 @@ If you don't have a tool for something, say so instead of guessing.`;
 
 export class RackReadyAgent extends AIChatAgent<Env> {
   maxPersistedMessages = 100;
+
+  get repo(): PlanRepo {
+    return new PlanRepo(this.sql.bind(this) as Sql);
+  }
+
+  async onStart() {
+    const repo = this.repo;
+    repo.ensureSchema();
+    if (repo.seedVersion() !== seedVersionOf(SEED)) repo.seed(SEED);
+  }
+
+  /** Snapshot of plan data for the UI and debugging. */
+  @callable()
+  getPlanSnapshot() {
+    const data = this.repo.loadPlanData();
+    return {
+      asOf: data.asOf,
+      counts: this.repo.counts(),
+      racks: data.racks.map((r) => ({ id: r.id, name: r.name })),
+      integrators: data.integrators.map((i) => ({ id: i.id, name: i.name, location: i.location })),
+      regions: data.regions.map((r) => ({ id: r.id, name: r.name })),
+      demand: data.demand,
+      shortageTotals: shortageReport(data).totals
+    };
+  }
+
+  /** Restore the synthetic seed data and clear decisions/scenarios/history. */
+  @callable()
+  resetPlanData() {
+    this.repo.seed(SEED, { clearHistory: true });
+    return this.repo.counts();
+  }
 
   async onChatMessage(_onFinish: unknown, options?: OnChatMessageOptions) {
     const workersai = createWorkersAI({
